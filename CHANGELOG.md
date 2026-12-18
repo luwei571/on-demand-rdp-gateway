@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1] - 2026-12-18
+
+### Added
+
+- English documentation: `README.en.md` and full `docs/en/` set (architecture, VPS setup, Linux bridge, Windows hardening, no-NAS options, agent, verification, security, case study, FAQ, roadmap).
+- Language switcher links between Chinese and English README; English docs link back to their Chinese counterparts.
+
 ## [1.1.0] - 2026-12-18
 
 ### Added

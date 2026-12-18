@@ -1,5 +1,7 @@
 # on-demand-rdp-gateway
 
+[English](README.en.md)
+
 自托管、按需开启、跨 NAT 的 Windows 远程桌面网关。
 
 它让外网设备继续使用 Windows 自带远程桌面（`mstsc`）访问家里的 Windows 主机，同时：
@@ -12,6 +14,7 @@
 
 > 当前仓库的主线，是**已经验证过的** `VPS + 家中 Linux 桥接设备 + Windows 自带 RDP` 架构。
 > “无 NAS”方案（家里路由器做 WireGuard 客户端、Win7 原生 VPN、Win7 轻量 Agent）作为替代设计记录在 [docs/no-nas-options.md](docs/no-nas-options.md)。其中**方案 C：Win7 轻量 Agent 已实现**，源码和安装脚本在 [deploy/windows/agent/](deploy/windows/agent/)，使用说明见 [docs/agent-windows.md](docs/agent-windows.md)。
+> 英文文档见 [README.en.md](README.en.md) 与 [docs/en/](docs/en/)。
 
 ## 解决什么问题
 
@@ -93,6 +96,7 @@
 ```text
 on-demand-rdp-gateway/
 ├─ README.md
+├─ README.en.md
 ├─ CHANGELOG.md
 ├─ LICENSE
 ├─ .env.example
@@ -108,7 +112,19 @@ on-demand-rdp-gateway/
 │  ├─ verification.md
 │  ├─ case-study.md
 │  ├─ faq.md
-│  └─ roadmap.md
+│  ├─ roadmap.md
+│  └─ en/                  # 英文文档
+│     ├─ architecture.md
+│     ├─ vps-setup.md
+│     ├─ bridge-linux.md
+│     ├─ windows-rdp-hardening.md
+│     ├─ no-nas-options.md
+│     ├─ agent-windows.md
+│     ├─ security.md
+│     ├─ verification.md
+│     ├─ case-study.md
+│     ├─ faq.md
+│     └─ roadmap.md
 ├─ deploy/
 │  ├─ vps/
 │  │  ├─ rdp-switch.py
