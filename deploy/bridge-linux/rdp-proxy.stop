@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stop the loopback-only socat listener started by rdp-proxy.start.
+
+LOCAL_TUNNEL_PORT=13389
+pkill -f "TCP-LISTEN:${LOCAL_TUNNEL_PORT}" 2>/dev/null || true

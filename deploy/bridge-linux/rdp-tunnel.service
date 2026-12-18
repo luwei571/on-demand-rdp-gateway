@@ -1,0 +1,17 @@
+[Unit]
+Description=Reverse SSH tunnel to VPS for on-demand RDP
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Replace 203.0.113.10 with your VPS public IP / hostname.
+ExecStart=/usr/bin/ssh -N -T -i /root/.ssh/rdptunnel_ed25519 -o BatchMode=yes -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -R 127.0.0.1:23389:127.0.0.1:13389 rdptunnel@203.0.113.10
+Restart=always
+RestartSec=5
+# Optional hardening: the bridge only needs outbound SSH.
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

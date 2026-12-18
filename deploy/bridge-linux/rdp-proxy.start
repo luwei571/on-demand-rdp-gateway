@@ -1,0 +1,12 @@
+#!/bin/sh
+# Local bridge: keep a loopback-only socat listener that forwards to Windows RDP.
+# Replace WIN_HOST_LAN_IP (192.168.1.20) with the Windows host on your LAN.
+# Typical install path: /etc/local.d/rdp-proxy.start (OpenRC local service).
+# Prerequisite: apk add socat  (or your distro's socat package)
+
+LOCAL_TUNNEL_PORT=13389
+WIN_RDP_ADDR=192.168.1.20:3389
+
+pkill -f "TCP-LISTEN:${LOCAL_TUNNEL_PORT}" 2>/dev/null
+sleep 1
+/usr/bin/socat "TCP-LISTEN:${LOCAL_TUNNEL_PORT},bind=127.0.0.1,reuseaddr,fork" "TCP:${WIN_RDP_ADDR}" >/dev/null 2>&1 &

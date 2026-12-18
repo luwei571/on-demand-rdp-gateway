@@ -1,0 +1,25 @@
+#!/sbin/openrc-run
+# OpenRC service for the home Linux bridge.
+# Install as /etc/init.d/rdp-tunnel, then:
+#   chmod +x /etc/init.d/rdp-tunnel
+#   rc-update add rdp-tunnel default
+#   rc-service rdp-tunnel start
+#
+# Replace the placeholder values before use:
+#   VPS_PUBLIC_IP = 203.0.113.10
+#   VPS_TUNNEL_PORT = 23389
+#   LOCAL_TUNNEL_PORT = 13389
+#   SSE_KEY = /root/.ssh/rdptunnel_ed25519
+
+description="Reverse SSH tunnel to VPS for on-demand RDP"
+
+command="/usr/bin/ssh"
+command_args="-N -T -i /root/.ssh/rdptunnel_ed25519 -o BatchMode=yes -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -R 127.0.0.1:23389:127.0.0.1:13389 rdptunnel@203.0.113.10"
+supervisor="supervise-daemon"
+supervise_daemon_args="--stdout /var/log/rdp-tunnel.log --stderr /var/log/rdp-tunnel.log --respawn-delay 5 --respawn-max 0 --respawn-period 1800"
+pidfile="/run/rdp-tunnel.pid"
+
+depend() {
+    need net
+    after local
+}
