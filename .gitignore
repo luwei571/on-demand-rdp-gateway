@@ -19,3 +19,4 @@ Thumbs.db
 .vscode/
 __pycache__/
 *.pyc
+*.exe

@@ -11,7 +11,7 @@
 - 所有组件都可以部署在自己的 VPS 上，不依赖第三方远控云服务。
 
 > 当前仓库的主线，是**已经验证过的** `VPS + 家中 Linux 桥接设备 + Windows 自带 RDP` 架构。
-> “无 NAS”方案（家里路由器做 WireGuard 客户端、Win7 原生 VPN、Win7 轻量 Agent）作为替代设计记录在 [docs/no-nas-options.md](docs/no-nas-options.md)，尚未作为本仓库主线脚本验证。
+> “无 NAS”方案（家里路由器做 WireGuard 客户端、Win7 原生 VPN、Win7 轻量 Agent）作为替代设计记录在 [docs/no-nas-options.md](docs/no-nas-options.md)。其中**方案 C：Win7 轻量 Agent 已实现**，源码和安装脚本在 [deploy/windows/agent/](deploy/windows/agent/)，使用说明见 [docs/agent-windows.md](docs/agent-windows.md)。
 
 ## 解决什么问题
 
@@ -39,6 +39,7 @@
 - **反转连接**：家里设备主动连接 VPS，不需要公网 IP、DDNS 或路由器端口映射。
 - **本地直连保留**：家庭局域网内仍可直接访问 Windows `3389`。
 - **Windows 安全加固脚本**：NLA、TLS、加密级别、防火墙、账户锁定等。
+- **Win7 轻量 Agent（方案 C）**：单文件 `rdp-agent.exe` 服务，取代家里的 Linux 桥；主动出站连接 VPS，内嵌 SSH 反向隧道，自动重连；VPS 端开关无需修改。
 - **极低资源占用**：Linux 桥接侧实测常驻内存约 4 MB，空闲 CPU 接近 0。
 
 ## 架构
@@ -85,6 +86,7 @@
 3. **Windows**：按 [docs/windows-rdp-hardening.md](docs/windows-rdp-hardening.md) 开启 RDP 并做安全加固。
 4. **验收**：按 [docs/verification.md](docs/verification.md) 逐项检查。
 5. 外网用 `mstsc` 连接 `VPS_PUBLIC_IP:33890`，在开关页开启后才可连接。
+6. **不想用家中 Linux 桥**：按 [docs/agent-windows.md](docs/agent-windows.md) 构建并安装单文件 `rdp-agent.exe`，VPS 端开关配置无需修改。
 
 ## 仓库结构
 
@@ -101,6 +103,7 @@ on-demand-rdp-gateway/
 │  ├─ bridge-linux.md
 │  ├─ windows-rdp-hardening.md
 │  ├─ no-nas-options.md
+│  ├─ agent-windows.md
 │  ├─ security.md
 │  ├─ verification.md
 │  ├─ case-study.md
@@ -122,7 +125,13 @@ on-demand-rdp-gateway/
 │  │  ├─ rdp-proxy.start
 │  │  └─ rdp-proxy.stop
 │  └─ windows/
-│     └─ harden-rdp.ps1
+│     ├─ harden-rdp.ps1
+│     └─ agent/
+│        ├─ main.go
+│        ├─ go.mod
+│        ├─ go.sum
+│        ├─ config.example.json
+│        └─ install-agent.ps1
 └─ scripts/
    └─ check-gateway.sh
 ```
@@ -131,11 +140,11 @@ on-demand-rdp-gateway/
 
 如果不想在家里多一台常开的 Linux 设备，[docs/no-nas-options.md](docs/no-nas-options.md) 记录了三种替代思路：
 
-1. **家里路由器支持 WireGuard**：推荐，Windows 端零安装；
-2. **Win7 自带 L2TP/IPsec 或 SSTP VPN**：Windows 端零安装，但需要一次系统原生配置，稳定性一般；
-3. **Win7 轻量 Agent**：需要安装一个单文件服务，但最适合做通用发布产品。
+1. **家里路由器支持 WireGuard**：文档草案，Windows 端零安装；
+2. **Win7 自带 L2TP/IPsec 或 SSTP VPN**：文档草案，Windows 端零安装，但需要一次系统原生配置，稳定性一般；
+3. **Win7 轻量 Agent（已实现）**：一个 `rdp-agent.exe` + JSON 配置 + 受限 SSH 密钥，安装成 Windows 服务；不依赖路由器型号，VPS 端无需新增服务，详细步骤见 [docs/agent-windows.md](docs/agent-windows.md)。
 
-目前仓库里的可运行脚本覆盖主线方案；`rdp-switch.py` 额外支持用 `UPSTREAM_HOST` / `TUNNEL_PORT` 改接非回环上游（供 WireGuard 等替代方案参考），但替代方案的整体安装脚本和端到端验证尚未包含，先作为设计文档和后续路线图。
+目前仓库里的可运行脚本覆盖主线方案和方案 C Agent；`rdp-switch.py` 额外支持用 `UPSTREAM_HOST` / `TUNNEL_PORT` 改接非回环上游（供 WireGuard 等替代方案参考）。方案 A/B 的完整安装脚本尚未包含。
 
 ## 安全提醒
 

@@ -1,6 +1,6 @@
 # 无 NAS 替代设计
 
-> **状态说明**：本文件是替代设计，不是本仓库默认已验证的主线。主线方案（VPS + 家中 Linux 桥 + Windows RDP）已有部署脚本和实测记录；以下方案只提供设计与配置草案，尚未在真实环境验证。
+> **状态说明**：本文件仍把无 NAS 方案作为主线的替代设计。主线方案（VPS + 家中 Linux 桥 + Windows RDP）已有部署脚本和实测记录；方案 C（Win7 轻量 Agent）已提供可构建实现（见 [agent-windows.md](agent-windows.md)），方案 A/B 仍为配置草案，尚未在真实环境验证。
 
 如果想在发布或复用这套方案时去掉“家里的 Linux 桥 / NAS”，核心问题是：家庭宽带在 NAT 或 CGNAT 后面，没有可被 VPS 主动连接的入口。因此，**家里必须至少有一个常开设备主动向 VPS 发起出站连接**。不新增任何家里设备的“纯 VPS 方案”在 NAT 下不成立。
 
@@ -12,7 +12,7 @@
 |---|---|---|---|---|---|---|
 | **A. 路由器 WireGuard 客户端** | 家里路由器 | 零安装（浏览器 + `mstsc`） | 零安装（自带 RDP） | 支持 WireGuard 客户端、可做转发/NAT | 高 | 文档草案 |
 | **B. Win7 原生 VPN 拨 VPS** | 被控 Win7 | 零安装 | 零安装（系统自带 VPN + RDP） | 普通 NAT 即可 | 中低 | 文档草案 |
-| **C. Win7 轻量 Agent** | 被控 Win7 上的服务 | 零安装 | 需装一个轻量服务 | 普通 NAT 即可 | 高 | 未实现 |
+| **C. Win7 轻量 Agent** | 被控 Win7 上的服务 | 零安装 | 需装一个轻量服务 | 普通 NAT 即可 | 高 | **已实现**（`deploy/windows/agent/`） |
 
 如果目标只是“去掉 NAS，同时**两个 Windows 都不安装软件**”，首选 **方案 A：路由器做 WireGuard 客户端**。如果路由器不支持 WireGuard，可选方案 B 或 C。
 
@@ -152,18 +152,35 @@ PUBLIC_PORT=33890
 
 ---
 
-## 方案 C：Win7 轻量 Agent
+## 方案 C：Win7 轻量 Agent（已实现）
 
 ### 思路
 
-在 Win7 上安装一个很小的 Windows 服务，主动向 VPS 建立长期出站连接（mTLS + WebSocket，或内置 SSH 客户端的反向隧道），把本机 `127.0.0.1:3389` 映射到 VPS 的回环端口（例如 `127.0.0.1:23389`）。之后 VPS 的开关、Nginx、Basic Auth、TTL 逻辑与主线完全一致。
+在 Win7 上安装一个单文件 Windows 服务 `rdp-agent.exe`，主动向 VPS 建立出站 SSH 连接，并通过 OpenSSH `tcpip-forward` 请求 VPS 监听 `127.0.0.1:23389`；内嵌的转发逻辑把每个进入的连接转给本机 `127.0.0.1:3389`。之后 VPS 的开关、Nginx、Basic Auth、TTL 逻辑与主线完全一致。
 
 - 控制端 Win11 零安装；
 - 路由器无要求；
-- 被控端需要安装 Agent；
-- 适合做成通用产品，但要额外解决 Windows 服务、自动重连、证书分发、升级与安全边界。
+- 被控端需要一个单文件服务，但无需安装 Go/Python/.NET 运行时；
+- 使用与 Linux 桥相同的受限 SSH 用户和 `permitlisten` 密钥；
+- 不在 Win7 上监听新的入站端口，适合作为通用发布产品。
 
-仓库目前**没有**实现 Agent；如果后续要补，建议作为独立子目录和单独里程碑，不混入当前主线脚本。
+### 已实现内容
+
+| 文件 | 作用 |
+|---|---|
+| `deploy/windows/agent/main.go` | 单文件 Go 源码：Windows 服务、SSH 反向隧道、keepalive、指数退避重连、`-keygen`、`-fetch-hostkey` |
+| `deploy/windows/agent/go.mod` / `go.sum` | 依赖锁定（`golang.org/x/crypto`、`golang.org/x/sys`） |
+| `deploy/windows/agent/config.example.json` | Agent 配置模板 |
+| `deploy/windows/agent/install-agent.ps1` | 安装/卸载 `RdpAgent` 服务，写入配置并收紧目录 ACL（兼容 Win7 PowerShell 2.0） |
+| `.github/workflows/build-rdp-agent.yml` | 使用 Go 1.20.14 自动 `go vet` 并构建 `rdp-agent-windows-amd64.exe` 产物 |
+
+构建、密钥生成、主机指纹、安装服务、验证和排障的完整步骤见 **[agent-windows.md](agent-windows.md)**。
+
+### 与主线的关系
+
+- VPS 端不需要新增守护进程，沿用 `rdp-switch.py` 的默认 `UPSTREAM_HOST=127.0.0.1` / `TUNNEL_PORT=23389`；
+- 安装 Agent 时应停用原 Linux 桥的 `rdp-tunnel`（同一 VPS 回环端口不能同时被两个隧道占用），或给 Agent 换 `remote_bind_port` 并同步改 VPS 配置；
+- 控制端 Win11 仍然通过浏览器开关页 + `mstsc` 连接，无需安装 Agent。
 
 ---
 
@@ -171,5 +188,6 @@ PUBLIC_PORT=33890
 
 - **只想在文档里展示“去掉 NAS”的可能性**：把方案 A 作为推荐替代，方案 B/C 作为备选；
 - **实际最少设备、最高稳定性**：方案 A（路由器 WireGuard）；
+- **完全不想在家里运行 Linux 设备、也不想改路由器，且能接受在被控 Win7 安装一个单文件服务**：方案 C（`rdp-agent.exe`，已实现，见 [agent-windows.md](agent-windows.md)）；
 - **实际最通用、不依赖路由器型号**：方案 C（Win7 轻量 Agent）；
 - **完全不新增家中配置、只改 VPS**：在 NAT/CGNAT 下不可行，除非 VPS 与 Win7 之间有现成的可达网络（例如已有 Tailscale/Headscale、已有公网端口映射或已有 VPN）。

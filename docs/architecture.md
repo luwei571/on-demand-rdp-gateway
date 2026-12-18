@@ -80,9 +80,9 @@
 
 - 路由器做 WireGuard 客户端：Windows 两端都零安装，推荐有支持的 OpenWrt/华硕/梅林/爱快/ROS 路由器；
 - Windows 自带 L2TP/IPsec 或 SSTP VPN：零第三方软件，但需要一次原生配置且稳定性一般；
-- Windows 轻量 Agent 服务：最稳定、最通用，但需要在 Windows 安装一个单文件服务。
+- Windows 轻量 Agent 服务：最稳定、最通用，但需要在 Windows 安装一个单文件服务；仓库已实现 `rdp-agent.exe`，见 [agent-windows.md](agent-windows.md)。
 
-具体对比和草案见 [no-nas-options.md](no-nas-options.md)。本仓库当前的可运行脚本只覆盖主线方案。
+具体对比和草案见 [no-nas-options.md](no-nas-options.md)。仓库当前的可运行脚本覆盖主线方案和方案 C Agent。
 
 ## 与 Tailscale / 第三方组网的关系
 

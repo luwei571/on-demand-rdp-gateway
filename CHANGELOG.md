@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.1.0] - 2026-12-18
+
+### Added
+
+- 实现方案 C：Win7 轻量 Agent（`deploy/windows/agent/`）。
+- `rdp-agent.exe` 单文件 Windows 服务：出站 SSH 反向隧道（OpenSSH `tcpip-forward`）、keepalive、指数退避重连、并发连接上限。
+- CLI 工具模式：`-keygen` 生成受限 `authorized_keys` 行；`-fetch-hostkey` 获取并写入 `known_hosts`；`-console` 前台测试。
+- `install-agent.ps1`：安装/卸载 `RdpAgent` 服务、生成配置、配置失败自动重启并收紧数据目录 ACL。
+- GitHub Actions 工作流 `.github/workflows/build-rdp-agent.yml`，使用 Go 1.20.14 构建 Win7 兼容 exe。
+- 文档 `docs/agent-windows.md`：构建、部署、配置、验证、安全与排障。
+
 ## [1.0.0] - 2026-12-18
 
 ### Added

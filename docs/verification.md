@@ -132,3 +132,42 @@ ps -o pid,rss,vsz,comm -C ssh,socat,supervise-daemon
 ```
 
 参考值：三进程 RSS 合计约 4 MB 量级，空闲 CPU 0%。
+
+## 10. 方案 C：Win7 轻量 Agent 额外验证
+
+适用：使用 `deploy/windows/agent/rdp-agent.exe` 替代 Linux 桥时。VPS 的 `rdp-switch` 与开关页验收仍按第 1–8 节。
+
+### 10.1 构建与文件
+
+```bash
+cd deploy/windows/agent
+GOOS=windows GOARCH=amd64 go vet ./...
+GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o rdp-agent.exe .
+```
+
+预期：生成单个 `rdp-agent.exe`（约 4 MB）；`rdp-agent.exe -version` 输出 `rdp-agent 0.1.0`。
+
+### 10.2 密钥、主机指纹与服务
+
+```bat
+rdp-agent.exe -keygen -out C:\ProgramData\RdpAgent\agent_ed25519 -listen-addr 127.0.0.1:23389
+rdp-agent.exe -fetch-hostkey -host 203.0.113.10 -ssh-port 22 -out C:\ProgramData\RdpAgent\known_hosts
+```
+
+预期：
+
+- `agent_ed25519.pub` 以 `restrict,port-forwarding,permitlisten="127.0.0.1:23389"` 开头；
+- 该行已追加到 VPS `/home/rdptunnel/.ssh/authorized_keys`；
+- `known_hosts` 指纹与 VPS 主机密钥指纹一致；
+- `install-agent.ps1` 安装服务后 `sc query RdpAgent` 为 `RUNNING`。
+
+### 10.3 隧道与端到端
+
+1. 前台测试 `rdp-agent.exe -console -config C:\ProgramData\RdpAgent\agent.json`，日志出现 `connected to ... remote tunnel 127.0.0.1:23389`；
+2. VPS 上 `ss -lntp | grep 23389` 只显示 `127.0.0.1:23389`；
+3. 控制 Linux 桥的 `rdp-tunnel` 已停止（否则 23389 冲突）；
+4. 打开开关后，外网 `mstsc` 连接 `rdp.example.com:33890` 成功；
+5. Win7 的 `agent.log` 出现 `forwarding connection to 127.0.0.1:3389`；
+6. 关闭开关后，新连接失败，已建立会话行为与主线一致；
+7. 重启 Win7 后服务自动启动并恢复隧道；临时断开 VPS SSH 后，Agent 按 3–60 秒退避自动重连；
+8. Win7 上没有因 Agent 新增任何入站监听端口（`netstat -ano | findstr LISTENING` 仅见原有服务，3389 仍按加固规则受限）。

@@ -10,7 +10,7 @@
 
 ### Q3：被控端 Windows 要安装软件吗？
 
-主线方案不需要，使用系统自带 RDP。需要做的只是 Windows 自带的设置：启用远程桌面、开启 NLA/TLS、配置防火墙范围和账户策略。
+主线方案不需要，使用系统自带 RDP。需要做的只是 Windows 自带的设置：启用远程桌面、开启 NLA/TLS、配置防火墙范围和账户策略。若采用方案 C（Win7 轻量 Agent），被控端只需额外安装一个单文件 `rdp-agent.exe` 服务，仍使用系统自带 RDP。
 
 ### Q4：3389 会暴露到公网吗？
 
@@ -34,7 +34,7 @@
 
 ### Q9：家里只有 Windows 电脑，没有 Linux 设备，可以当桥吗？
 
-可以，但不是主线脚本形态。可选路由器 WireGuard，或在 Windows 上跑轻量 Agent / 原生 VPN 拨 VPS，见 [no-nas-options.md](no-nas-options.md)。
+可以。仓库已实现 **Win7 轻量 Agent（方案 C）**：`deploy/windows/agent/` 下的单文件 `rdp-agent.exe` 服务可以直接装在被控 Windows 上，主动连 VPS 并完成 SSH 反向转发，不需要 Linux 桥；VPS 端开关配置无需修改。步骤见 [agent-windows.md](agent-windows.md)。另外也可参考 [no-nas-options.md](no-nas-options.md) 中的路由器 WireGuard 或 Win7 原生 VPN 草案。
 
 ### Q10：一台 VPS 能管理多台 Windows 吗？
 
@@ -54,7 +54,7 @@ Nginx 示例监听了 `[::]`，但脚本的端口监听检测只读取 `/proc/ne
 
 ### Q14：为什么关闭状态下还要保持 SSH 反向隧道连接？
 
-反向隧道只监听 VPS 的 `127.0.0.1:23389`，不对外，不随开关频繁重连；这样开启开关后可以立即连接，降低延迟和失败率。如果希望开关同时控制隧道，可自行在桥侧增加联动，但不是默认行为。
+反向隧道只监听 VPS 的 `127.0.0.1:23389`，不对外，不随开关开关频繁重连；这样开启开关后可以立即连接，降低延迟和失败率。如果希望开关同时控制隧道，可自行在桥侧增加联动，但不是默认行为。
 
 ### Q15：会不会因为 TTL 自动关闭导致用到一半断线？
 

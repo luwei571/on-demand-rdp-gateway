@@ -1,6 +1,14 @@
 # Roadmap
 
-## 1.0.0（当前）
+## 1.1.0（当前）
+
+- 方案 C：Win7 轻量 Agent 实现（`deploy/windows/agent/`）；
+- 单文件 Go Windows 服务：SSH 反向隧道、keepalive、指数退避重连、`-keygen`、`-fetch-hostkey`；
+- `install-agent.ps1` 安装/卸载脚本（兼容 Win7 PowerShell 2.0）；
+- GitHub Actions 使用 Go 1.20.14 构建 `rdp-agent-windows-amd64.exe`；
+- 文档 `docs/agent-windows.md` 与验收/排障说明。
+
+## 1.0.0
 
 - 主线：VPS + 家中 Linux 桥 + Windows 自带 RDP；
 - VPS：HTTPS 状态页、Basic Auth、限流、按需开关、TTL 自动关闭、`/health`；
@@ -13,8 +21,8 @@
 ### 无 NAS 方案脚本化
 
 - 方案 A：提供 WireGuard server / 家庭路由器 peer 的示例配置和检查脚本；
-- 方案 C：提供可选的 Windows 轻量 Agent（mTLS 出站连接），与现有开关复用；
-- 方案 B：整理 Win7 L2TP/IPsec 自动拨号注意事项，不默认推荐。
+- 方案 B：整理 Win7 L2TP/IPsec 自动拨号注意事项，不默认推荐；
+- 方案 C：可选发布二进制、代码签名、自动更新与多主机配置文件支持。
 
 ### 多主机支持
 
