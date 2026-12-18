@@ -1,0 +1,16 @@
+{
+  "vps_host": "203.0.113.10",
+  "vps_port": 22,
+  "vps_user": "rdptunnel",
+  "private_key_path": "C:\\ProgramData\\RdpAgent\\agent_ed25519",
+  "known_hosts_path": "C:\\ProgramData\\RdpAgent\\known_hosts",
+  "remote_bind_host": "127.0.0.1",
+  "remote_bind_port": 23389,
+  "target_host": "127.0.0.1",
+  "target_port": 3389,
+  "reconnect_min_seconds": 3,
+  "reconnect_max_seconds": 60,
+  "keepalive_seconds": 30,
+  "max_connections": 16,
+  "log_path": "C:\\ProgramData\\RdpAgent\\agent.log"
+}

@@ -1,0 +1,39 @@
+name: Build rdp-agent (Windows 7 compatible)
+
+on:
+  push:
+    paths:
+      - "deploy/windows/agent/**"
+      - ".github/workflows/build-rdp-agent.yml"
+  pull_request:
+    paths:
+      - "deploy/windows/agent/**"
+      - ".github/workflows/build-rdp-agent.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deploy/windows/agent
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.20.14"
+          cache: false
+
+      - name: Vet
+        run: GOOS=windows GOARCH=amd64 go vet ./...
+
+      - name: Build Windows amd64
+        run: GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o rdp-agent-windows-amd64.exe .
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rdp-agent-windows-amd64
+          path: deploy/windows/agent/rdp-agent-windows-amd64.exe
+          if-no-files-found: error
