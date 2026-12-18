@@ -1,33 +1,45 @@
+#requires -Version 2.0
 <#
 .SYNOPSIS
-  Installs or uninstalls the RDP Agent Windows service (Windows 7 SP1 PowerShell 2.0 compatible).
+    Install or remove the rdp-agent Windows service.
 
 .DESCRIPTION
-  Copies rdp-agent.exe to the install directory, writes agent.json, optionally
-  locks the directory ACL to SYSTEM + Administrators, and registers the
-  RdpAgent service. If private key and known_hosts already exist, the service
-  is started automatically; otherwise follow the printed steps to obtain them.
+    Copies rdp-agent.exe into InstallDir, creates agent.json (unless one
+    already exists), registers the RdpAgent Windows service, and starts it
+    when the private key and known_hosts file are present.
+
+    Run in an elevated PowerShell. Compatible with Windows 7 PowerShell 2.0.
 
 .PARAMETER AgentExe
-  Path to rdp-agent.exe built for windows/amd64 (Go 1.20.x).
+    Path to rdp-agent.exe. Defaults to rdp-agent.exe next to this script.
+
+.PARAMETER InstallDir
+    Data directory for the exe, config, keys, and log.
+    Defaults to %ProgramData%\RdpAgent.
 
 .PARAMETER VpsHost
-  VPS IP address or hostname.
+    VPS public IP or DNS name.
+
+.PARAMETER VpsPort
+    VPS SSH port. Default 22.
 
 .PARAMETER VpsUser
-  Restricted SSH user on the VPS (default: rdptunnel).
+    SSH tunnel user on the VPS. Default rdptunnel.
 
 .PARAMETER RemotePort
-  Remote listen port on the VPS loopback (default: 23389).
+    Loopback port on the VPS to listen on. Default 23389.
 
 .PARAMETER TargetPort
-  Local Windows RDP port (default: 3389).
+    Local Windows RDP port. Default 3389.
+
+.PARAMETER Force
+    Overwrite an existing agent.json (requires -VpsHost).
 
 .PARAMETER Uninstall
-  Stop and remove the RdpAgent service.
+    Stop and delete the RdpAgent service. Files are left in place.
 
 .EXAMPLE
-  .\install-agent.ps1 -AgentExe .\rdp-agent.exe -VpsHost 203.0.113.10
+    .\install-agent.ps1 -VpsHost 203.0.113.10
 #>
 [CmdletBinding()]
 param(
@@ -43,87 +55,77 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$serviceName = "RdpAgent"
-$agentExeDest = Join-Path $InstallDir "rdp-agent.exe"
-$configPath = Join-Path $InstallDir "agent.json"
-$keyPath = Join-Path $InstallDir "agent_ed25519"
-$knownHostsPath = Join-Path $InstallDir "known_hosts"
+$ServiceName = "RdpAgent"
 
-function Test-IsAdmin {
-    $id = [Security.Principal.WindowsIdentity]::GetCurrent()
-    $principal = New-Object Security.Principal.WindowsPrincipal($id)
-    return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-}
-
-function Stop-AgentService {
-    $svc = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
-    if (-not $svc) { return }
-    if ($svc.Status -ne "Stopped") {
-        Write-Host "Stopping $serviceName..."
-        Stop-Service -Name $serviceName -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 2
-    }
-}
-
-function Remove-AgentService {
-    $svc = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
-    if (-not $svc) {
-        Write-Host "Service $serviceName is not installed."
-        return
-    }
-    Stop-AgentService
-    & sc.exe delete $serviceName | Out-Null
-    Start-Sleep -Seconds 1
-    Write-Host "Service $serviceName removed. Files in $InstallDir were kept."
-    Write-Host "Delete $InstallDir manually if you no longer need keys or logs."
-}
-
-if (-not (Test-IsAdmin)) {
-    Write-Error "Run this script from an elevated PowerShell prompt (Run as administrator)."
-    exit 1
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = New-Object Security.Principal.WindowsPrincipal($identity)
+if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw "Run this script in an elevated PowerShell (Run as Administrator)."
 }
 
 if ($Uninstall) {
-    Remove-AgentService
-    exit 0
+    $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    if ($svc) {
+        if ($svc.Status -ne "Stopped") {
+            Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
+        }
+        & sc.exe delete $ServiceName | Out-Null
+        Write-Host "Service $ServiceName removed. Files in $InstallDir were left in place."
+    } else {
+        Write-Host "Service $ServiceName is not installed."
+    }
+    exit
 }
 
+function ConvertTo-JsonText {
+    param([string]$Value)
+    if ($null -eq $Value) { return "" }
+    return $Value.Replace('\', '\\').Replace('"', '\"')
+}
+
+if ($RemotePort -lt 1 -or $RemotePort -gt 65535) { throw "RemotePort must be 1-65535." }
+if ($TargetPort -lt 1 -or $TargetPort -gt 65535) { throw "TargetPort must be 1-65535." }
+if ($VpsPort -lt 1 -or $VpsPort -gt 65535) { throw "VpsPort must be 1-65535." }
+
+$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $AgentExe) {
-    Write-Error "-AgentExe is required. Example: -AgentExe .\rdp-agent.exe"
-    exit 1
+    $AgentExe = Join-Path $scriptDir "rdp-agent.exe"
 }
 if (-not (Test-Path -LiteralPath $AgentExe)) {
-    Write-Error "Agent executable not found: $AgentExe"
-    exit 1
-}
-if (-not $VpsHost) {
-    Write-Error "-VpsHost is required (VPS IP or hostname)."
-    exit 1
+    throw "Agent executable not found: $AgentExe"
 }
 
-Write-Host "Installing $serviceName to $InstallDir ..."
 if (-not (Test-Path -LiteralPath $InstallDir)) {
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 }
 
-Stop-AgentService
-Copy-Item -LiteralPath $AgentExe -Destination $agentExeDest -Force
-
-function Escape-JsonString([string]$s) {
-    return $s.Replace("\", "\\").Replace('"', '\"')
+$installedExe = Join-Path $InstallDir "rdp-agent.exe"
+$fullSource = [System.IO.Path]::GetFullPath($AgentExe)
+$fullDest = [System.IO.Path]::GetFullPath($installedExe)
+if ($fullSource.ToLower() -ne $fullDest.ToLower()) {
+    Copy-Item -LiteralPath $AgentExe -Destination $installedExe -Force
 }
 
-$keyPathJson = Escape-JsonString $keyPath
-$knownHostsJson = Escape-JsonString $knownHostsPath
-$logPathJson = Escape-JsonString (Join-Path $InstallDir "agent.log")
+$configPath = Join-Path $InstallDir "agent.json"
+$keyPath = Join-Path $InstallDir "agent_ed25519"
+$knownHostsPath = Join-Path $InstallDir "known_hosts"
+$logPath = Join-Path $InstallDir "agent.log"
 
-$configJson = @"
+$configExists = Test-Path -LiteralPath $configPath
+if ($configExists -and -not $Force) {
+    Write-Host "Using existing config: $configPath"
+} else {
+    if (-not $VpsHost) {
+        throw "-VpsHost is required to create agent.json."
+    }
+    $json = @"
 {
-  "vps_host": "$VpsHost",
+  "vps_host": "$(ConvertTo-JsonText $VpsHost)",
   "vps_port": $VpsPort,
-  "vps_user": "$VpsUser",
-  "private_key_path": "$keyPathJson",
-  "known_hosts_path": "$knownHostsJson",
+  "vps_user": "$(ConvertTo-JsonText $VpsUser)",
+  "private_key_path": "$(ConvertTo-JsonText $keyPath)",
+  "known_hosts_path": "$(ConvertTo-JsonText $knownHostsPath)",
   "remote_bind_host": "127.0.0.1",
   "remote_bind_port": $RemotePort,
   "target_host": "127.0.0.1",
@@ -132,43 +134,64 @@ $configJson = @"
   "reconnect_max_seconds": 60,
   "keepalive_seconds": 30,
   "max_connections": 16,
-  "log_path": "$logPathJson"
+  "log_path": "$(ConvertTo-JsonText $logPath)"
 }
 "@
-
-Set-Content -LiteralPath $configPath -Value $configJson -Encoding ASCII
-Write-Host "Wrote config: $configPath"
-
-# Restrict install dir to SYSTEM and Administrators only.
-& icacls $InstallDir /inheritance:r | Out-Null
-& icacls $InstallDir /grant:r "*S-1-5-18:(OI)(CI)F" | Out-Null
-& icacls $InstallDir /grant:r "*S-1-5-32-544:(OI)(CI)F" | Out-Null
-Write-Host "Restricted directory ACL to SYSTEM and Administrators."
-
-$svc = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
-if ($svc) {
-    Write-Host "Service $serviceName already exists; updating binary and configuration in place."
-} else {
-    $binPath = '"' + $agentExeDest + '" -config "' + $configPath + '"'
-    New-Service -Name $serviceName -DisplayName "On-demand RDP Agent" -Description "Outbound SSH reverse tunnel agent for on-demand RDP gateway" -BinaryPathName $binPath -StartupType Automatic
-    & sc.exe failure $serviceName reset= 86400 actions= restart/5000/restart/15000/restart/60000 | Out-Null
-    Write-Host "Service $serviceName installed (Automatic start, auto-restart on failure)."
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($configPath, $json, $utf8)
+    Write-Host "Wrote config: $configPath"
 }
 
-if ((Test-Path -LiteralPath $keyPath) -and (Test-Path -LiteralPath $knownHostsPath)) {
-    Write-Host "Private key and known_hosts found. Starting service..."
-    Start-Service -Name $serviceName
+# Restrict the data directory to SYSTEM and Administrators.
+try {
+    & icacls.exe $InstallDir /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "icacls returned $LASTEXITCODE; verify folder permissions manually."
+    }
+} catch {
+    Write-Warning ("Could not tighten folder permissions: " + $_.Exception.Message)
+}
+
+# Recreate the service so the binary path is always current.
+$existing = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+if ($existing) {
+    if ($existing.Status -ne "Stopped") {
+        Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+    }
+    & sc.exe delete $ServiceName | Out-Null
+    Start-Sleep -Seconds 1
+}
+
+$binPath = "`"$installedExe`" -config `"$configPath`""
+New-Service -Name $ServiceName -BinaryPathName $binPath -DisplayName "On-demand RDP Agent" -StartupType Automatic | Out-Null
+& sc.exe failure $ServiceName reset= 86400 actions= restart/5000/restart/10000/restart/30000 | Out-Null
+Write-Host "Service $ServiceName installed."
+
+$haveKey = Test-Path -LiteralPath $keyPath
+$haveKnownHosts = Test-Path -LiteralPath $knownHostsPath
+$displayHost = $VpsHost
+if (-not $displayHost) { $displayHost = "<VPS_HOST>" }
+
+if ($haveKey -and $haveKnownHosts) {
+    Start-Service -Name $ServiceName
     Start-Sleep -Seconds 2
-    Get-Service -Name $serviceName | Format-List Name, Status, StartType
-    Write-Host "Check log: $InstallDir\agent.log"
+    Get-Service -Name $ServiceName | Format-Table -AutoSize
+    Write-Host "Log file: $logPath"
 } else {
     Write-Host ""
-    Write-Host "Manual steps still required before the agent can connect:"
-    Write-Host "  1. Generate a key pair:"
-    Write-Host "       $agentExeDest -keygen -out `"$keyPath`""
-    Write-Host "  2. Append the generated line to ~$VpsUser/.ssh/authorized_keys on the VPS."
-    Write-Host "  3. Fetch and verify the VPS SSH host key:"
-    Write-Host "       $agentExeDest -fetch-hostkey -host $VpsHost -ssh-port $VpsPort -out `"$knownHostsPath`""
-    Write-Host "  4. Start the service:  Start-Service $serviceName"
-    Write-Host "  5. Check log:          $InstallDir\agent.log"
+    Write-Host "Service installed but NOT started yet."
+    if (-not $haveKey) {
+        Write-Host "  1. Generate key:"
+        Write-Host "     `"$installedExe`" -keygen -out `"$keyPath`" -listen-addr 127.0.0.1:$RemotePort"
+        Write-Host "     Then append the contents of $keyPath.pub to VPS /home/rdptunnel/.ssh/authorized_keys"
+    }
+    if (-not $haveKnownHosts) {
+        Write-Host "  2. Fetch VPS host key (verify fingerprint on the VPS):"
+        Write-Host "     `"$installedExe`" -fetch-hostkey -host $displayHost -ssh-port $VpsPort -out `"$knownHostsPath`""
+    }
+    Write-Host "  3. Test foreground:"
+    Write-Host "     `"$installedExe`" -console -config `"$configPath`""
+    Write-Host "  4. Start service:"
+    Write-Host "     Start-Service $ServiceName"
 }
