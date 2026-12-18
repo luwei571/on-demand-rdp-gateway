@@ -1,0 +1,21 @@
+# secrets and local state
+.env
+*.key
+*.pem
+id_ed25519*
+authorized_keys
+known_hosts
+*.htpasswd
+.rdp_switch_htpasswd
+state.json
+rdp-tunnel.conf
+PRIVATE_NOTES.md
+*.log
+
+# os / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+__pycache__/
+*.pyc

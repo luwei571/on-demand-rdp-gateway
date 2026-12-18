@@ -1,2 +1,149 @@
 # on-demand-rdp-gateway
-Self-hosted, on-demand RDP gateway across NAT: VPS + home Linux bridge + native Windows RDP. No third-party remote-desktop cloud.
+
+自托管、按需开启、跨 NAT 的 Windows 远程桌面网关。
+
+它让外网设备继续使用 Windows 自带远程桌面（`mstsc`）访问家里的 Windows 主机，同时：
+
+- 不需要家庭宽带具备固定公网 IP；
+- 不长期把 3389 暴露到公网；
+- 外网 Windows 主机不需要安装任何客户端；
+- 默认关闭公网入口，需要时在网页上开启，到期自动关闭；
+- 所有组件都可以部署在自己的 VPS 上，不依赖第三方远控云服务。
+
+> 当前仓库的主线，是**已经验证过的** `VPS + 家中 Linux 桥接设备 + Windows 自带 RDP` 架构。
+> “无 NAS”方案（家里路由器做 WireGuard 客户端、Win7 原生 VPN、Win7 轻量 Agent）作为替代设计记录在 [docs/no-nas-options.md](docs/no-nas-options.md)，尚未作为本仓库主线脚本验证。
+
+## 解决什么问题
+
+常见家庭或小型办公网络通常：
+
+- 没有固定公网 IP；
+- 位于运营商 NAT（CGNAT）后面，无法直接做端口映射；
+- 长期开放 3389 风险高；
+- 不想在办公电脑或家里电脑上安装向日葵、ToDesk 之类的第三方客户端。
+
+本项目把公网入口放到 VPS 上：
+
+1. 家里一台常开的 Linux 设备主动通过 SSH 反向隧道连接 VPS；
+2. VPS 只在需要时监听公网端口，并把流量转发到反向隧道；
+3. 反向隧道到达家里 Linux 设备后，由 `socat` 转给局域网的 Windows `3389`；
+4. Windows 仍使用原生 RDP，且继续保留局域网直连能力。
+
+## 特性
+
+- **默认关闭**：公网 RDP 端口只在手动开启后监听，默认关闭。
+- **限时自动关闭**：开启后默认 60 分钟自动关闭，可手动延长或立即关闭。
+- **仅回环中转**：VPS 隧道端口与家里桥接端口都只绑定 `127.0.0.1`。
+- **单入口认证**：Nginx Basic Auth + HTTPS + 请求频率限制。
+- **浏览器开关页**：状态显示、剩余时间、开启 / 延长 / 关闭。
+- **反转连接**：家里设备主动连接 VPS，不需要公网 IP、DDNS 或路由器端口映射。
+- **本地直连保留**：家庭局域网内仍可直接访问 Windows `3389`。
+- **Windows 安全加固脚本**：NLA、TLS、加密级别、防火墙、账户锁定等。
+- **极低资源占用**：Linux 桥接侧实测常驻内存约 4 MB，空闲 CPU 接近 0。
+
+## 架构
+
+```text
+外网 Windows（mstsc）
+        │
+        │  HTTPS / 33890（仅在开关开启时监听）
+        ▼
+┌──────────────────────────────────────┐
+│ VPS                                  │
+│  ├─ Nginx HTTPS + Basic Auth + 限流  │
+│  ├─ rdp-switch.py（开关 API / TTL）   │
+│  └─ Nginx stream：33890 → 127.0.0.1:23389 │
+└──────────────────┬───────────────────┘
+                   ▲
+                   │ SSH 反向隧道（家里设备主动发起）
+                   │ 仅绑定 VPS 回环 127.0.0.1:23389
+┌──────────────────┴───────────────────┐
+│ 家中常开 Linux 设备（桥接角色）        │
+│  ├─ ssh -N -R 127.0.0.1:23389:127.0.0.1:13389 │
+│  ├─ rdp-tunnel（OpenRC / systemd，自动重连） │
+│  └─ socat：127.0.0.1:13389 → Windows:3389 │
+└──────────────────┬───────────────────┘
+                   ▼
+        家庭局域网 Windows 主机
+        └─ 系统自带远程桌面（3389 / NLA / TLS）
+```
+
+默认端口约定：
+
+| 位置 | 端口 | 说明 |
+|---|---:|---|
+| VPS 公网 | `33890` | 仅开关开启时监听 |
+| VPS 回环 | `23389` | SSH 反向隧道远端端口 |
+| VPS 回环 | `9393` | 开关 API，仅本地监听 |
+| Linux 桥回环 | `13389` | `socat` 监听端口 |
+| Windows 主机 | `3389` | 系统自带 RDP |
+
+## 快速开始
+
+1. **VPS**：按 [docs/vps-setup.md](docs/vps-setup.md) 配置 HTTPS 站点、Basic Auth、Nginx stream、`rdp-switch` 服务和网页开关。
+2. **家中 Linux 桥**：按 [docs/bridge-linux.md](docs/bridge-linux.md) 创建受限 SSH 用户、部署密钥、反向隧道和 `socat`。
+3. **Windows**：按 [docs/windows-rdp-hardening.md](docs/windows-rdp-hardening.md) 开启 RDP 并做安全加固。
+4. **验收**：按 [docs/verification.md](docs/verification.md) 逐项检查。
+5. 外网用 `mstsc` 连接 `VPS_PUBLIC_IP:33890`，在开关页开启后才可连接。
+
+## 仓库结构
+
+```text
+on-demand-rdp-gateway/
+├─ README.md
+├─ CHANGELOG.md
+├─ LICENSE
+├─ .env.example
+├─ .gitignore
+├─ docs/
+│  ├─ architecture.md
+│  ├─ vps-setup.md
+│  ├─ bridge-linux.md
+│  ├─ windows-rdp-hardening.md
+│  ├─ no-nas-options.md
+│  ├─ security.md
+│  ├─ verification.md
+│  ├─ case-study.md
+│  ├─ faq.md
+│  └─ roadmap.md
+├─ deploy/
+│  ├─ vps/
+│  │  ├─ rdp-switch.py
+│  │  ├─ rdp-switch.service
+│  │  ├─ install.sh
+│  │  ├─ nginx-rdp-site.conf.example
+│  │  ├─ nginx-rdp-stream.conf.example
+│  │  └─ web/
+│  │     ├─ index.html
+│  │     └─ rdp-switch.html
+│  ├─ bridge-linux/
+│  │  ├─ rdp-tunnel.openrc
+│  │  ├─ rdp-tunnel.service
+│  │  ├─ rdp-proxy.start
+│  │  └─ rdp-proxy.stop
+│  └─ windows/
+│     └─ harden-rdp.ps1
+└─ scripts/
+   └─ check-gateway.sh
+```
+
+## 无 NAS 替代设计
+
+如果不想在家里多一台常开的 Linux 设备，[docs/no-nas-options.md](docs/no-nas-options.md) 记录了三种替代思路：
+
+1. **家里路由器支持 WireGuard**：推荐，Windows 端零安装；
+2. **Win7 自带 L2TP/IPsec 或 SSTP VPN**：Windows 端零安装，但需要一次系统原生配置，稳定性一般；
+3. **Win7 轻量 Agent**：需要安装一个单文件服务，但最适合做通用发布产品。
+
+目前仓库里的可运行脚本覆盖主线方案；`rdp-switch.py` 额外支持用 `UPSTREAM_HOST` / `TUNNEL_PORT` 改接非回环上游（供 WireGuard 等替代方案参考），但替代方案的整体安装脚本和端到端验证尚未包含，先作为设计文档和后续路线图。
+
+## 安全提醒
+
+- 不要把真实 IP、域名、用户名、密码、SSH 私钥、`htpasswd`、Cloudflare token 等提交到仓库。
+- 不要直接长期开放 Windows `3389` 到公网。
+- 建议仅通过 HTTPS 访问开关页，并给 Basic Auth 使用足够强的随机密码。
+- 详细威胁模型和加固清单见 [docs/security.md](docs/security.md)。
+
+## 许可
+
+[MIT](LICENSE)
