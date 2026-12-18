@@ -1,189 +1,293 @@
-# 方案 C：Windows 轻量 Agent（`rdp-agent`）
+# Win7 轻量 Agent（方案 C）
 
-> 在 Windows 上安装一个单文件服务，替代家里的 Linux 桥。Agent 主动出站连接 VPS 并建立 SSH 反向隧道，VPS 端现有的开关页、Nginx、Basic Auth、TTL 逻辑完全复用，无需改动。
+这是“无 NAS 替代设计”中**方案 C** 的实现：把家里 Linux 桥的“SSH 反向隧道 + `socat`”合并成一个运行在被控 Windows 上的单文件服务 `rdp-agent.exe`。
 
-## 1. 定位
+它适合作为通用发布产品，因为：
 
-- **适合**：没有常开 Linux 设备/NAS，希望“只装一个小服务”的 Windows 家庭主机；也希望作为通用发布产品分发。
-- **不适合**：完全不愿在被控端安装任何软件的强制零安装前提；这种情况请看 [no-nas-options.md](no-nas-options.md) 的方案 A（路由器/防火墙），或主线“VPS + Linux 桥”。
-- **仍使用系统自带 RDP**：Agent 只负责网络隧道，不替代 RDP，不新建远程控制协议。
+- 单个 `.exe` + 一个 JSON 配置 + 一个私钥文件 + 一个 `known_hosts` 文件，不需要安装 Go/Python/.NET 等运行时；
+- 不依赖路由器型号，不需要公网 IP、端口映射、Tailscale 或 Docker；
+- VPS 端的 Nginx、`rdp-switch.py`、开关页、Basic Auth、TTL 逻辑**完全不用改**；
+- 控制端（外网 Windows）仍然零安装：浏览器 + 系统自带 `mstsc`；
+- 被控端只多一个 Windows 服务，且只发起出站 SSH 连接，不开放任何新的入站端口。
 
-## 2. 架构
+> 验证状态：源码已用 Go 1.20.14（Windows 7 最后支持的 Go 版本线）通过 `go vet` 和 `GOOS=windows GOARCH=amd64` 构建；`-keygen` 与 `-fetch-hostkey` 已在本机冒烟测试。完整服务安装与真实 Win7 远程会话建议按 [verification.md](verification.md) 的 Agent 章节自测后再用于生产。
 
+## 架构
+
+```text
+[外网 Windows]
+  mstsc -> VPS_PUBLIC_IP:33890（开关 ON 才监听）
+            |
+[VPS]
+  Nginx stream: 33890 -> 127.0.0.1:23389
+  OpenSSH sshd: 127.0.0.1:23389（由 Agent 的 tcpip-forward 建立）
+            ^
+            | Agent 主动出站 SSH（TCP 22，使用 rdptunnel 受限密钥）
+[家中 Win7]
+  rdp-agent.exe（Windows 服务 RdpAgent）
+    ssh client -> tcpip-forward 127.0.0.1:23389
+    accept 每个转发连接 -> dial 127.0.0.1:3389
+            |
+       Windows 自带 RDP（3389，NLA + TLS）
 ```
-Win11 mstsc
-   │  RDP + TLS + NLA（仅公网 33890，按需开放）
-   ▼
-VPS rdp-switch.py ←→ 127.0.0.1:23389 ←── SSH 反向隧道 ── Win7 rdp-agent.exe
-   │  （开关页 + Basic Auth + TTL）                        │
-   │  Nginx stream / 防火墙                                    │ 转 127.0.0.1:3389
-   ▼                                                          ▼
-经 VPS 转发                                               本地 Windows RDP
-```
 
-工作方式：
+和主线 Linux 桥的区别：
 
-1. `rdp-agent.exe` 作为 Windows 服务（`RdpAgent`）启动，主动连接 VPS 的 `22/tcp`。
-2. 使用 `rdptunnel` 受限用户和 `authorized_keys` 中的 `restrict,port-forwarding,permitlisten="127.0.0.1:23389"`，调用 SSH 的 remote forwarding，让 VPS 监听 `127.0.0.1:23389`。
-3. 每个进入 23389 的连接，Agent 转发到本机 `127.0.0.1:3389`。
-4. 外网访问时：开关页打开 → `rdp-switch.py` 监听公网 33890 并转发到 127.0.0.1:23389 → 经过隧道到 Win7 的 3389；TTL 到期自动关闭公网端口。
+| 项目 | 主线：Linux 桥 | 方案 C：Win7 Agent |
+|---|---|---|
+| 主动出站设备 | 家中 Linux 桥 | 被控 Win7 本机 |
+| 隧道实现 | OpenSSH 客户端 + `socat` | `rdp-agent.exe` 内置 SSH 客户端和端口转发 |
+| 需要额外设备 | 需要常开 Linux 设备 | 不需要 |
+| VPS 配置 | `rdptunnel` 用户 + 受限密钥 + `23389` | **完全相同** |
+| 开关/页面/TTL | 现有 VPS 组件 | **完全相同** |
+| Win7 入站端口 | 不需要新增 | 不需要新增（只连本机 `127.0.0.1:3389`） |
 
-> 注意：23389 是 VPS 回环地址，不暴露公网；开关关闭时它不会把流量转给 Win7。
+> 同一台 VPS 的 `127.0.0.1:23389` 同时只能被一个隧道占用。启用了 Linux 桥时不要同时启动 Agent（或给 Agent 换 `remote_bind_port` 并同步修改 VPS 开关配置）。
 
-## 3. 与主线的关系
+## 目录内容
 
-VPS 端**不需要改任何配置**：主线 `rdp-switch.py` 默认 `TUNNEL_PORT=23389`、`UPSTREAM_HOST=127.0.0.1`，Agent 建立的隧道正好占用同一目标端口。
-
-因此 Linux 桥和 Windows Agent 是**二选一、互斥使用**：
-
-- 用 Agent 时，请停止 Linux 桥的 `rdp-tunnel` 服务（避免两边争抢 23389）；
-- 不要同时运行两个桥。
-
-## 4. 目录结构
-
-```
+```text
 deploy/windows/agent/
-├── main.go                 # 单文件源码：服务、SSH 反向隧道、重连、keygen、抓主机指纹
-├── go.mod / go.sum         # Go 模块依赖（x/crypto、x/sys）
-├── config.example.json     # 配置模板
-└── install-agent.ps1       # Win7 兼容的安装/卸载脚本（PowerShell 2.0）
-.github/workflows/build-rdp-agent.yml  # GitHub Actions：Go 1.20.14 构建 Windows amd64 产物
+├─ main.go               # 单文件 Go 源码：Windows 服务、SSH 反向隧道、密钥/主机指纹工具
+├─ go.mod
+├─ go.sum
+├─ config.example.json   # agent.json 模板
+└─ install-agent.ps1     # 安装/卸载 Windows 服务（兼容 PowerShell 2.0）
 ```
 
-## 5. 前置条件
+GitHub Actions 工作流 `.github/workflows/build-rdp-agent.yml` 会用 Go 1.20.14 构建 `rdp-agent-windows-amd64.exe` 作为工作流产物。
 
-- **Win7 SP1 x64**（建议已安装 KB4474419 等 SHA-2 更新，RDP 端已按 [windows-rdp-hardening.md](windows-rdp-hardening.md) 加固：NLA + TLS）。
-- Windows 自带 RDP 已启用，本地 `127.0.0.1:3389` 可连。
-- VPS 已按 [vps-setup.md](vps-setup.md) 配置好 `rdptunnel` 用户、`authorized_keys` 中的 `permitlisten="127.0.0.1:23389"`、`Match` 限制（`AllowTcpForwarding remote`、`PermitTTY no` 等）。
-- 构建产物用 **Go 1.20.14** 编译（Go 1.21+ 已不支持 Windows 7）。仓库自带 GitHub Actions 工作流会自动产出 `rdp-agent-windows-amd64.exe`。
+## 1. 前置条件
 
-### 获取构建产物
+- VPS 已按 [vps-setup.md](vps-setup.md) 配好 Nginx、`rdp-switch.py` 和 `rdptunnel` 受限用户；
+- 被控 Win7 已开启 RDP 并做加固（[windows-rdp-hardening.md](windows-rdp-hardening.md)），至少能局域网直连 `3389`；
+- Win7 能出站访问 VPS 的 SSH 端口（默认 22/tcp）；
+- 如果当前正在使用 Linux 桥的 `23389` 隧道，先停掉它（`rc-service rdp-tunnel stop` 等），避免端口冲突；
+- VPS `/home/rdptunnel/.ssh/authorized_keys` 里允许 `permitlisten="127.0.0.1:23389"`。
 
-- 方式 1：推到 GitHub 后，打开仓库 **Actions → Build rdp-agent (Windows 7 compatible)**，下载 artifact `rdp-agent-windows-amd64`。
-- 方式 2：本地用 Go 1.20.14 构建：
+## 2. 构建单文件 exe
 
-  ```powershell
-  cd deploy\windows\agent
-  $env:GOOS = "windows"; $env:GOARCH = "amd64"
-  go vet ./...
-  go build -trimpath -ldflags "-s -w" -o rdp-agent.exe .
-  ```
+必须在 **Go 1.20.x** 下构建，以保持 Windows 7 SP1 兼容性（Go 1.21+ 已不支持 Windows 7）。Go 1.20.14 是推荐的最终版本。
 
-> 如果 `go mod tidy` 时 `sum.golang.org` 超时，可临时设置 `GOOS=windows`、`GOARCH=amd64`、`GOPROXY=https://goproxy.cn,direct` 后重试。
+在 Linux / macOS / Git Bash：
 
-## 6. 配置与启动步骤
-
-以下操作以管理员身份在 Win7 上进行。
-
-### 6.1 安装脚本（生成目录、配置、服务）
-
-```powershell
-.\install-agent.ps1 -AgentExe .\rdp-agent.exe -VpsHost 203.0.113.10
+```bash
+cd deploy/windows/agent
+go mod download
+GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o rdp-agent.exe .
 ```
 
-可选参数：`-VpsPort`（默认 22）、`-VpsUser`（默认 `rdptunnel`）、`-RemotePort`（默认 23389）、`-TargetPort`（默认 3389）、`-InstallDir`（默认 `%ProgramData%\RdpAgent`）。
-
-脚本会：复制 exe；写入 `%ProgramData%\RdpAgent\agent.json`；用 `icacls` 将安装目录 ACL 收紧到 `SYSTEM` 与 `Administrators`；注册 `RdpAgent` 服务（自动启动、失败自动重启）。如果私钥和 `known_hosts` 还不存在，会提示剩余步骤。
-
-### 6.2 生成密钥并授权到 VPS
-
-在 Win7 上执行：
+在 Windows PowerShell：
 
 ```powershell
-& "$env:ProgramData\RdpAgent\rdp-agent.exe" -keygen -out "$env:ProgramData\RdpAgent\agent_ed25519"
+cd deploy\windows\agent
+$env:GOOS = "windows"
+$env:GOARCH = "amd64"
+go build -trimpath -ldflags "-s -w" -o rdp-agent.exe .
+```
+
+产物约 4 MB（`-s -w` 后），只依赖 Windows 系统 DLL，不依赖 Go 运行时。若要正式对外分发，建议用代码签名证书对 exe 签名，并附带 SHA-256 校验值。
+
+## 3. 在 Win7 上准备文件和密钥
+
+以下示例假设数据目录为 `C:\ProgramData\RdpAgent`。用管理员身份打开 CMD 或 PowerShell：
+
+```bat
+mkdir C:\ProgramData\RdpAgent
+copy rdp-agent.exe C:\ProgramData\RdpAgent\rdp-agent.exe
+cd /d C:\ProgramData\RdpAgent
+```
+
+### 3.1 生成专用 SSH 密钥
+
+```bat
+rdp-agent.exe -keygen -out C:\ProgramData\RdpAgent\agent_ed25519 -listen-addr 127.0.0.1:23389
 ```
 
 会生成：
 
-- `agent_ed25519`（私钥，仅本机保存，权限收紧）
-- `agent_ed25519.pub`，其中一行类似：
+- `agent_ed25519`：OpenSSH 格式 ed25519 私钥；
+- `agent_ed25519.pub`：已经带好限制的 `authorized_keys` 行，例如：
 
-  ```
+  ```text
   restrict,port-forwarding,permitlisten="127.0.0.1:23389" ssh-ed25519 AAAA... rdp-agent
   ```
 
-把这一行追加到 VPS 上 `rdptunnel` 用户的 `~/.ssh/authorized_keys`（一行一条，保留原有限制项）。
+在 VPS 上把该行追加到受限用户：
 
-### 6.3 抓取并核对 VPS 主机指纹
-
-```powershell
-& "$env:ProgramData\RdpAgent\rdp-agent.exe" -fetch-hostkey -host 203.0.113.10 -ssh-port 22 -out "$env:ProgramData\RdpAgent\known_hosts"
+```bash
+sudo -u rdptunnel sh -c 'cat >> /home/rdptunnel/.ssh/authorized_keys'
+# 粘贴 agent_ed25519.pub 的内容并回车，再按 Ctrl-D
+sudo chmod 600 /home/rdptunnel/.ssh/authorized_keys
 ```
 
-命令会打印 VPS SSH 主机指纹。请用**带外方式**（例如 VPS 控制台 `ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub`）或其他可信渠道核对指纹，确认一致后再启动服务。不一致时删除 `known_hosts` 重新抓取，不要跳过核对。
+确认 Key 的 `permitlisten` 与 `agent.json` 里的 `remote_bind_host:remote_bind_port` 一致（默认 `127.0.0.1:23389`）。
 
-### 6.4 前台快速验证（可选）
+### 3.2 获取并核对 VPS 主机密钥
 
-```powershell
-& "$env:ProgramData\RdpAgent\rdp-agent.exe" -console -config "$env:ProgramData\RdpAgent\agent.json"
+```bat
+rdp-agent.exe -fetch-hostkey -host 203.0.113.10 -ssh-port 22 -out C:\ProgramData\RdpAgent\known_hosts
 ```
 
-看到 `connected to rdptunnel@...; remote tunnel 127.0.0.1:23389 -> 127.0.0.1:3389` 即表示隧道建立。`Ctrl+C` 退出。
+命令会打印 VPS 的 SSH 主机密钥指纹，并写入 `known_hosts`。**启动服务前**应通过 VPS 控制台核对指纹，例如在 VPS 上执行：
 
-### 6.5 启动服务
-
-```powershell
-Start-Service RdpAgent
-Get-Service RdpAgent
+```bash
+ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub
+# 或查看 /etc/ssh/ssh_host_*_key.pub 中与输出算法一致的指纹
 ```
 
-日志：`%ProgramData%\RdpAgent\agent.log`。
+确认指纹一致才继续。`known_hosts` 不匹配时 Agent 会拒绝连接。
 
-## 7. 配置项（`agent.json`）
+> `-fetch-hostkey` 采用首次信任模式写入；如果 VPS 已重装或更换主机密钥，请删除旧 `known_hosts` 后重新获取并核对指纹。
 
-| 字段 | 默认值 | 说明 |
+### 3.3 写配置文件 `agent.json`
+
+复制 `config.example.json` 并修改：
+
+```json
+{
+  "vps_host": "203.0.113.10",
+  "vps_port": 22,
+  "vps_user": "rdptunnel",
+  "private_key_path": "C:\\ProgramData\\RdpAgent\\agent_ed25519",
+  "known_hosts_path": "C:\\ProgramData\\RdpAgent\\known_hosts",
+  "remote_bind_host": "127.0.0.1",
+  "remote_bind_port": 23389,
+  "target_host": "127.0.0.1",
+  "target_port": 3389,
+  "reconnect_min_seconds": 3,
+  "reconnect_max_seconds": 60,
+  "keepalive_seconds": 30,
+  "max_connections": 16,
+  "log_path": "C:\\ProgramData\\RdpAgent\\agent.log"
+}
+```
+
+配置项说明：
+
+| 字段 | 默认 | 说明 |
 |---|---|---|
-| `vps_host` | 无（必填） | VPS IP 或域名 |
-| `vps_port` | 22 | VPS SSH 端口 |
-| `vps_user` | `rdptunnel` | 受限 SSH 用户 |
-| `private_key_path` | 同目录 `agent_ed25519` | ed25519 私钥（OpenSSH 私钥格式） |
-| `known_hosts_path` | 同目录 `known_hosts` | 由 `-fetch-hostkey` 生成，严禁 `StrictHostKeyChecking=no` |
-| `remote_bind_host` | `127.0.0.1` | VPS 回环监听地址，不要改 0.0.0.0 |
-| `remote_bind_port` | 23389 | 与 `rdp-switch.py` 的 `TUNNEL_PORT` 一致 |
-| `target_host` | `127.0.0.1` | 本地 RDP 地址 |
-| `target_port` | 3389 | 本地 RDP 端口 |
-| `reconnect_min_seconds` | 3 | 初始重连间隔 |
-| `reconnect_max_seconds` | 60 | 重连最大间隔（指数退避） |
-| `keepalive_seconds` | 30 | SSH keepalive 间隔，0 为关闭 |
-| `max_connections` | 16 | 并发连接上限 |
-| `log_path` | 同目录 `agent.log` | 日志文件 |
+| `vps_host` | 必填 | VPS 公网 IP 或域名 |
+| `vps_port` | `22` | VPS SSH 端口 |
+| `vps_user` | `rdptunnel` | VPS 受限隧道用户 |
+| `private_key_path` | 必填 | Agent 私钥路径；相对路径按配置文件目录解析 |
+| `known_hosts_path` | 必填 | `known_hosts` 路径；相对路径按配置文件目录解析 |
+| `remote_bind_host` | `127.0.0.1` | VPS 上反向转发监听地址，保持回环 |
+| `remote_bind_port` | `23389` | VPS 上反向转发端口，需与 VPS `rdp-switch.py` 的 `TUNNEL_PORT` 一致 |
+| `target_host` | `127.0.0.1` | 被控 Windows 本机 RDP 地址 |
+| `target_port` | `3389` | 被控 Windows RDP 端口 |
+| `reconnect_min_seconds` | `3` | 断线重连最小间隔 |
+| `reconnect_max_seconds` | `60` | 指数退避最大间隔 |
+| `keepalive_seconds` | `30` | SSH keepalive 间隔；`0` 关闭 |
+| `max_connections` | `16` | 同时转发的最大连接数 |
+| `log_path` | 配置目录下 `agent.log` | 日志文件路径 |
 
-## 8. 端到端验证
+### 3.4 前台测试
 
-1. 确认 Win11 本机（不在家庭局域网时）或任意公网机器上打开开关页，点击开启通路。
-2. Win11 的 `mstsc` 连接 `203.0.113.10:33890`，使用 Win7 的账户登录。
-3. 断开后关闭通路（或等待 TTL 自动关闭）。
-4. 确认 Win7 日志出现连接转发记录，且 VPS 上 `ss -ltnp | grep 33890` 在关闭后不再监听。
-5. 在 Win7 本机执行 `netstat -ano | findstr 3389`，确认 3389 仅监听本机或所需范围；**不要**将 3389 暴露到公网。
+```bat
+rdp-agent.exe -console -config C:\ProgramData\RdpAgent\agent.json
+```
 
-## 9. 安全清单
+预期日志（同时写入 `agent.log`）：
 
-- 私钥仅保留在 Win7 `%ProgramData%\RdpAgent`，目录 ACL 仅 `SYSTEM` 与 `Administrators`，绝不上传或提交到仓库。
-- `authorized_keys` 保留 `restrict,port-forwarding,permitlisten="127.0.0.1:23389"`；不要把 `permitlisten` 放宽到 `0.0.0.0` 或其他端口。
-- 核对 VPS 主机指纹；`known_hosts` 不关闭校验。
-- Win7 仍启用 RDP 的 NLA + TLS，限制 3389 防火墙范围；外网只走 33890，由开关页按需开启。
-- Agent 只出站连接 VPS，不在 Win7 上开入站端口；不安装、不依赖 Tailscale/Headscale。
-- 若认为密钥泄露，立即从 VPS 移除对应 `authorized_keys` 行并重新执行 `-keygen`。
+```text
+rdp-agent 0.1.0 starting in console mode (config: C:\ProgramData\RdpAgent\agent.json)
+connected to rdptunnel@203.0.113.10:22; remote tunnel 127.0.0.1:23389 -> 127.0.0.1:3389
+```
 
-## 10. 卸载
+在 VPS 上确认：
+
+```bash
+ss -lntp | grep 23389
+# 期望显示 sshd 监听 127.0.0.1:23389
+```
+
+按 `Ctrl+C` 停止前台测试。
+
+## 4. 安装为 Windows 服务
+
+把 `rdp-agent.exe`、`install-agent.ps1` 和配置/密钥放到同一目录，然后在**管理员 PowerShell** 中执行：
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\install-agent.ps1 -AgentExe .\rdp-agent.exe -InstallDir C:\ProgramData\RdpAgent -VpsHost 203.0.113.10
+```
+
+脚本会：
+
+1. 复制 `rdp-agent.exe` 到 `C:\ProgramData\RdpAgent`；
+2. 若不存在 `agent.json` 则按参数生成（已存在则复用；加 `-Force` 覆盖）；
+3. 用 `icacls` 把数据目录权限收紧到 `SYSTEM` 和 `Administrators`；
+4. 注册服务 `RdpAgent`，启动类型为自动，并配置失败自动重启；
+5. 如果私钥和 `known_hosts` 都存在则立即启动服务；否则提示先完成第 3 步，再执行 `Start-Service RdpAgent`。
+
+常用服务命令：
+
+```bat
+sc query RdpAgent
+sc config RdpAgent start= auto
+Start-Service RdpAgent
+Stop-Service RdpAgent
+Restart-Service RdpAgent
+```
+
+日志查看：
+
+```powershell
+Get-Content C:\ProgramData\RdpAgent\agent.log -Tail 50 -Wait
+```
+
+> 若先安装服务、后补密钥/known_hosts，也没关系：Agent 会持续重试，补齐文件后最多等一个重连周期即可连上；也可以直接 `Restart-Service RdpAgent`。
+
+## 5. 端到端验证
+
+1. 打开 VPS 开关页，开启通路（`/rdp-switch/`）；
+2. 外网 Windows 用 `mstsc` 连接 `203.0.113.10:33890`；
+3. 使用 Win7 本地账号登录；
+4. 在 Win7 上打开 `agent.log`，应看到 `forwarding connection to 127.0.0.1:3389`；
+5. 关闭开关后，新连接应失败；局域网直连 `192.168.1.20:3389` 仍然可用。
+
+也可以直接运行单段链路检查：
+
+```bash
+# VPS 上
+ss -lntp | grep -E ':(33890|23389)\b'
+```
+
+## 6. 安全说明
+
+- Agent 只主动出站连接 VPS SSH，不在 Win7 上监听任何新端口；
+- Agent 登录 VPS 使用受限密钥（`restrict,port-forwarding,permitlisten="127.0.0.1:23389"`），即使私钥泄露，攻击者最多也只能让 VPS 监听回环 `23389`，不能执行命令或开放公网端口；
+- 私钥和 `agent.json` 放在 `C:\ProgramData\RdpAgent`，安装脚本会收紧 ACL 到 SYSTEM 和 Administrators；请勿把它们提交到 Git；
+- `known_hosts` 必须核对指纹，避免连到伪造的 VPS；
+- Agent 只转发到 `127.0.0.1:3389`，所以 Windows 防火墙不需要对公网或局域网开放新的端口；局域网直连所需的入站规则仍由 [windows-rdp-hardening.md](windows-rdp-hardening.md) 管理；
+- 不要和使用同一 `23389` 端口的 Linux 桥同时运行；
+- 需要更强的发布安全性时，可为 `rdp-agent.exe` 做代码签名，并给安装包附带校验值。
+
+## 7. 卸载
+
+管理员 PowerShell：
 
 ```powershell
 .\install-agent.ps1 -Uninstall
+# 如需彻底清理：
+# Remove-Item -Recurse -Force C:\ProgramData\RdpAgent
 ```
 
-脚本会停止并删除 `RdpAgent` 服务，保留 `%ProgramData%\RdpAgent` 中的密钥与日志；不再需要时手动删除该目录，并从 VPS 移除对应公钥行。
+同时从 VPS 的 `/home/rdptunnel/.ssh/authorized_keys` 删除对应的 `rdp-agent` 公钥行，并按需删除 VPS 上可能残留的 `127.0.0.1:23389` 监听（停止 Agent 后会自动消失）。
 
-## 11. 排障
+## 8. 故障排查
 
-| 现象 | 排查方向 |
-|---|---|
-| 服务启动后立即停止 | `agent.log` 是否有配置错误；`vps_host`、私钥路径是否正确 |
-| `ssh handshake` 失败 / 权限拒绝 | VPS `authorized_keys` 是否包含公钥行，`Match` 限制是否允许 `AllowTcpForwarding remote`、`PermitListen 127.0.0.1:23389` |
-| `remote listen` 失败 | 23389 是否已被 Linux 桥或另一个 Agent 占用；OpenSSH `AllowTcpForwarding` 是否为 `remote` 或 `yes` |
-| `load known_hosts` 失败 | 先执行 `-fetch-hostkey`，核对指纹；文件路径是否存在 |
-| 能连 VPS 但 RDP 失败 | Win7 本地 `127.0.0.1:3389` 是否可连，RDP 是否启用、NLA/TLS 是否正常；开关页是否已开启、公网 33890 是否监听 |
-| 连接频繁断开 | 查看 `keepalive` 与网络情况；确认 VPS 未中断出站；`reconnect_*` 是否合理 |
+| 现象 | 可能原因 | 处理 |
+|---|---|---|
+| 日志 `remote listen 127.0.0.1:23389: ... tcpip-forward request denied` | `authorized_keys` 缺少 `permitlisten` 限制，或 sshd 禁止转发 | 检查公钥行是否包含 `restrict,port-forwarding,permitlisten="127.0.0.1:23389"`，并确认 `AllowTcpForwarding remote` / `GatewayPorts no` |
+| 日志 `Address already in use` 或 `cannot listen to port` | VPS 上 `23389` 已被其他隧道占用 | 停止 Linux 桥的 `rdp-tunnel`，或改用其他 `remote_bind_port` 并同步 VPS 配置 |
+| 日志 `unable to authenticate` | 公钥没追加成功、权限不对、用户名错了 | 对比 `agent_ed25519.pub` 与 VPS `/home/rdptunnel/.ssh/authorized_keys`；确认文件所有者和 `600` 权限 |
+| 日志 `knownhosts: key mismatch` 或 `knownhosts: key is unknown` | `known_hosts` 不含该主机，或 VPS 重装过 | 用 `-fetch-hostkey` 重新获取，核对指纹后替换 `known_hosts` |
+| 日志 `read private key` / `parse private key` | 私钥路径错误、文件被 ACL 拒绝、格式损坏 | 确认 `agent.json` 路径；确认 Agent 服务账户可读；重新生成并替换 |
+| 开关开启、33890 能连但 RDP 登录不上 | Win7 RDP 3389 未监听、凭据错误或 NLA 不匹配 | 在 Win7 本机测试 `127.0.0.1:3389`；检查 `agent.log` 是否有 `forwarding connection`；核对 Windows 账户密码 |
+| 日志 `keepalive failed` 后反复重连 | 网络抖动、VPS 断开或防火墙回收长连接 | 检查出站 22 端口；默认 30 秒 keepalive，重连间隔 3–60 秒 |
+| 服务无法启动 | `agent.json` 语法错误或 `config` 路径错误 | 在管理员 CMD 运行 `"C:\ProgramData\RdpAgent\rdp-agent.exe" -console -config "C:\ProgramData\RdpAgent\agent.json"` 查看报错 |
+| `install-agent.ps1` 执行报执行策略错误 | PowerShell ExecutionPolicy | 使用 `powershell -ExecutionPolicy Bypass -File install-agent.ps1 ...` |
 
-## 12. 验证状态
-
-当前版本源码已用 Go 1.20.14 在本地完成 `go vet`、Windows/amd64 构建、`-keygen` 与 `-fetch-hostkey` 冒烟测试，产物约 4.1 MB、`-version` 输出 `rdp-agent 0.1.0`。`install-agent.ps1` 已通过 PowerShell 语法解析，尚未在真实 Win7 上执行服务安装；完整服务安装与真实远程会话建议按 [verification.md](verification.md) 第 10 节自测确认。
+更多通用排查见 [verification.md](verification.md)。
