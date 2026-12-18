@@ -1,0 +1,23 @@
+# Include this file from the TOP-LEVEL `stream { ... }` block in nginx.conf:
+#
+#   stream {
+#       include /etc/nginx/stream.d/*.conf;
+#   }
+#
+# Do NOT put this file inside an `http { ... }` block.
+#
+# rdp-switch.py writes and removes a file in this directory at runtime:
+#
+#   server {
+#       listen 33890;
+#       proxy_pass 127.0.0.1:23389;
+#       proxy_connect_timeout 10s;
+#       proxy_timeout 12h;
+#   }
+#
+# The directory must exist before the first enable:
+#   mkdir -p /etc/nginx/stream.d
+# and the stream block above must already be included in nginx.conf.
+#
+# After changing nginx.conf, run:
+#   nginx -t && nginx -s reload

@@ -1,0 +1,15 @@
+[Unit]
+Description=On-demand RDP gateway switch
+After=network.target
+
+[Service]
+Type=simple
+User=root
+EnvironmentFile=/etc/rdp-gateway/config.env
+ExecStart=/usr/bin/python3 /opt/rdp-gateway/rdp-switch.py
+Restart=on-failure
+RestartSec=3
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

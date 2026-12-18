@@ -1,0 +1,67 @@
+# Example HTTPS site for the RDP gateway switch.
+# Replace rdp.example.com and certificate paths before use.
+# DNS: point rdp.example.com at your VPS.
+
+limit_req_zone $binary_remote_addr zone=rdp_switch_limit:10m rate=30r/m;
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name rdp.example.com;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/rdp-gateway-acme;
+    }
+    location = /generate_204 { return 204; }
+    location / { return 301 https://$host$request_uri; }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name rdp.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/rdp.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/rdp.example.com/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    location = /generate_204 { return 204; }
+
+    location = /health {
+        default_type application/json;
+        add_header Cache-Control "no-store" always;
+        return 200 '{"status":"pass","service":"rdp-gate"}';
+    }
+
+    location = /rdp-switch {
+        return 301 /rdp-switch/;
+    }
+
+    location /rdp-switch/ {
+        auth_basic "On-demand RDP gateway";
+        auth_basic_user_file /etc/nginx/.rdp_switch_htpasswd;
+        limit_req zone=rdp_switch_limit burst=10 nodelay;
+
+        proxy_pass http://127.0.0.1:9393/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 15s;
+        proxy_send_timeout 15s;
+        add_header Cache-Control "no-store" always;
+    }
+
+    location = / {
+        auth_basic "On-demand RDP gateway";
+        auth_basic_user_file /etc/nginx/.rdp_switch_htpasswd;
+        root /var/www/rdp-gateway;
+        try_files /index.html =404;
+        add_header Cache-Control "no-store";
+    }
+
+    location = /favicon.ico { return 204; }
+    location / { return 404; }
+}

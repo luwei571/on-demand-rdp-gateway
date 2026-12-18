@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RDP 网关</title>
+<style>
+  :root{color-scheme:light dark;--bg:#f2f4f1;--card:#fbfcfa;--ink:#1d2a26;--muted:#62706a;--line:#dfe5df;--ok:#2c7a5b;--bad:#b24a3a;--accent:#355c7d}
+  @media (prefers-color-scheme:dark){:root{--bg:#111815;--card:#18211d;--ink:#edf3ee;--muted:#9eaca4;--line:#2b3832;--ok:#6fcf9f;--bad:#ef8a78;--accent:#8db4d4}}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:28px;background:var(--bg);color:var(--ink);font-family:ui-serif,Georgia,"Times New Roman","Songti SC",serif}
+  .card{width:min(620px,100%);padding:38px 38px 30px;background:var(--card);border:1px solid var(--line);border-radius:4px;box-shadow:0 10px 30px rgba(20,35,28,.06)}
+  .eyebrow{font:600 11px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.18em;color:var(--muted);text-transform:uppercase}
+  h1{margin:14px 0 8px;font-size:clamp(26px,4vw,36px);font-weight:600;letter-spacing:.02em;line-height:1.25}
+  .sub{margin:0 0 24px;color:var(--muted);font-size:15px;line-height:1.7}
+  .status{display:flex;align-items:center;gap:12px;padding:14px 16px;border:1px solid var(--line);border-radius:3px;background:color-mix(in srgb,var(--card) 75%,var(--bg));font:500 14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--muted);box-shadow:0 0 0 4px color-mix(in srgb,var(--muted) 15%,transparent);flex:none}
+  .dot.ok{background:var(--ok);box-shadow:0 0 0 4px color-mix(in srgb,var(--ok) 18%,transparent)}
+  .dot.bad{background:var(--bad);box-shadow:0 0 0 4px color-mix(in srgb,var(--bad) 18%,transparent)}
+  .btn{display:inline-block;margin-top:22px;padding:11px 16px;border:1px solid var(--accent);border-radius:3px;font:600 14px/1.2 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#fff;background:var(--accent);text-decoration:none}
+  .note{margin:22px 0 0;padding-top:18px;border-top:1px solid var(--line);color:var(--muted);font-size:14px;line-height:1.75}
+  .foot{margin:18px 0 0;font:12px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--muted);opacity:.85}
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="eyebrow">ON-DEMAND · RDP GATEWAY</div>
+  <h1>RDP 网关</h1>
+  <p class="sub">远程桌面通路按需开启，公网入口默认关闭。</p>
+
+  <div class="status" role="status" aria-live="polite">
+    <span id="dot" class="dot"></span>
+    <span id="label">正在检查网关状态…</span>
+  </div>
+
+  <a class="btn" href="/rdp-switch/">打开 RDP 通路开关</a>
+
+  <p class="note">连接地址、用户名和开关操作需要登录后查看。需要远程桌面时再开启通路，用完可立即关闭，开启 60 分钟后也会自动关闭。</p>
+  <p class="foot">Self-hosted on-demand RDP gateway</p>
+</main>
+<script>
+(function(){
+  var dot=document.getElementById("dot"), label=document.getElementById("label");
+  fetch("/health",{cache:"no-store"}).then(function(r){return r.json();}).then(function(d){
+    if(d && d.status==="pass"){dot.className="dot ok";label.textContent="网关服务运行正常";}
+    else {dot.className="dot bad";label.textContent="网关服务状态异常";}
+  }).catch(function(){dot.className="dot bad";label.textContent="无法连接健康检查接口";});
+})();
+</script>
+</body>
+</html>
