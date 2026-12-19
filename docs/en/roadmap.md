@@ -2,7 +2,14 @@
 
 [简体中文](../roadmap.md)
 
-## 1.1.0 (current)
+## 1.2.0 (current)
+
+- Cloudflare Tunnel edition (upgrade, no VPS): `deploy/cloudflare/`;
+- Two `cloudflared` tunnels: switch page always on, RDP tunnel connector on demand;
+- `rdp-switch-cf.py` (systemd / OpenRC / command connector managers), systemd and OpenRC service templates, switch page, `install-cloudflare.sh`;
+- `docs/en/cloudflare-tunnel.md` covering Mode A (`cloudflared access rdp` + `mstsc`, Win7-compatible) and Mode B (browser-rendered RDP).
+
+## 1.1.0
 
 - Option C: Win7 lightweight agent implementation (`deploy/windows/agent/`);
 - Single-file Go Windows service: SSH reverse tunnel, keepalive, exponential-backoff reconnect, `-keygen`, `-fetch-hostkey`;

@@ -12,6 +12,12 @@ rdp-tunnel.conf
 PRIVATE_NOTES.md
 *.log
 
+# cloudflare tunnel credentials / tokens
+cert.pem
+switch.json
+rdp.json
+.cloudflared/
+
 # os / editor
 .DS_Store
 Thumbs.db

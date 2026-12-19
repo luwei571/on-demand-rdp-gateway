@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.2.0] - 2026-12-20
+
+### Added
+
+- Cloudflare Tunnel edition (upgrade, no VPS): `deploy/cloudflare/` with `cloudflared` tunnel config examples, `rdp-switch-cf.py`, systemd and OpenRC service templates, switch web page, and `install-cloudflare.sh`.
+- Two-tunnel on-demand model: an always-on tunnel publishes the Access-protected switch page; the RDP tunnel connector (`cloudflared-rdp`) is started/stopped by the switch service and keeps a default-closed, TTL auto-close behavior.
+- Cloudflare Access guide for both modes: Mode A (`cloudflared access rdp` + `mstsc`, Windows 7 compatible) and Mode B (browser-rendered RDP via Access for Infrastructure; Cloudflare's official compatibility list excludes Windows 7).
+- Documentation `docs/cloudflare-tunnel.md` and `docs/en/cloudflare-tunnel.md` covering architecture, setup, verification, security, limits, and troubleshooting.
+- README (Chinese and English): Cloudflare Tunnel edition summary, quick-start step, features bullet, and repository layout.
+
+### Notes
+
+- `.gitignore` now excludes Cloudflare tunnel credentials (`switch.json`, `rdp.json`, `cert.pem`).
+
 ## [1.1.1] - 2026-12-18
 
 ### Added

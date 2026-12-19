@@ -1,6 +1,13 @@
 # Roadmap
 
-## 1.1.0（当前）
+## 1.2.0（当前）
+
+- Cloudflare Tunnel 版（升级方案，无 VPS）：`deploy/cloudflare/`；
+- 两条 `cloudflared` 隧道：开关页常开、RDP 隧道连接器按需启停；
+- `rdp-switch-cf.py`（systemd / OpenRC / command 三种连接器管理方式）、systemd 与 OpenRC 服务模板、开关页、`install-cloudflare.sh`；
+- 文档 `docs/cloudflare-tunnel.md` 与英文版，覆盖模式 A（`cloudflared access rdp` + `mstsc`，兼容 Win7）与模式 B（浏览器渲染 RDP）。
+
+## 1.1.0
 
 - 方案 C：Win7 轻量 Agent 实现（`deploy/windows/agent/`）；
 - 单文件 Go Windows 服务：SSH 反向隧道、keepalive、指数退避重连、`-keygen`、`-fetch-hostkey`；
