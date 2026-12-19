@@ -1,0 +1,14 @@
+# On-demand RDP tunnel connector. DO NOT enable this unit at boot:
+# rdp-switch-cf.py starts it when the switch is turned ON and stops it on
+# disable / TTL expiry. There is intentionally no [Install] section.
+[Unit]
+Description=Cloudflare Tunnel - on-demand RDP connector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/cloudflared --no-autoupdate --config /etc/cloudflared/rdp.yml tunnel run
+Restart=always
+RestartSec=5
+NoNewPrivileges=true

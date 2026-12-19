@@ -1,0 +1,18 @@
+#!/sbin/openrc-run
+# Alpine / OpenRC: on-demand RDP tunnel connector.
+# Do NOT add this service to any runlevel; rdp-switch-cf.py starts/stops it.
+name="cloudflared-rdp"
+description="Cloudflare Tunnel - on-demand RDP connector"
+
+command="/usr/bin/cloudflared"
+command_args="--no-autoupdate --config /etc/cloudflared/rdp.yml tunnel run"
+supervisor="supervise-daemon"
+respawn_delay=5
+respawn_max=0
+output_log="/var/log/cloudflared-rdp.log"
+error_log="/var/log/cloudflared-rdp.log"
+
+depend() {
+	need net
+	after firewall
+}

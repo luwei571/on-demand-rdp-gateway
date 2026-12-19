@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>RDP 通路开关 · Cloudflare Tunnel</title>
+<style>
+  :root{color-scheme:light dark;--bg:#f2f4f1;--card:#fbfcfa;--ink:#1d2a26;--muted:#62706a;--line:#dfe5df;--ok:#2c7a5b;--bad:#b24a3a;--accent:#355c7d;--btn:#355c7d;--btn2:#e9eeea}
+  @media (prefers-color-scheme:dark){:root{--bg:#111815;--card:#18211d;--ink:#edf3ee;--muted:#9eaca4;--line:#2b3832;--ok:#6fcf9f;--bad:#ef8a78;--accent:#8db4d4;--btn:#3f6685;--btn2:#24302b}}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--bg);color:var(--ink);font-family:ui-serif,Georgia,"Times New Roman","Songti SC",serif}
+  .card{width:min(640px,100%);padding:34px 34px 28px;background:var(--card);border:1px solid var(--line);border-radius:4px;box-shadow:0 10px 30px rgba(20,35,28,.06)}
+  .eyebrow{font:600 11px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.18em;color:var(--muted);text-transform:uppercase}
+  h1{margin:12px 0 8px;font-size:clamp(24px,4vw,32px);font-weight:600;letter-spacing:.02em;line-height:1.3}
+  .sub{margin:0 0 22px;color:var(--muted);font-size:14px;line-height:1.7}
+  .status{display:flex;align-items:center;gap:12px;padding:14px 16px;border:1px solid var(--line);border-radius:3px;background:color-mix(in srgb,var(--card) 75%,var(--bg));font:500 14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--muted);box-shadow:0 0 0 4px color-mix(in srgb,var(--muted) 15%,transparent);flex:none}
+  .dot.ok{background:var(--ok);box-shadow:0 0 0 4px color-mix(in srgb,var(--ok) 18%,transparent)}
+  .dot.bad{background:var(--bad);box-shadow:0 0 0 4px color-mix(in srgb,var(--bad) 18%,transparent)}
+  .timer{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .conn{margin:18px 0 0;padding:14px 16px;border:1px dashed var(--line);border-radius:3px;font:14px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;word-break:break-all}
+  .conn b{font-weight:500;color:var(--muted);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+  .conn .row{display:grid;grid-template-columns:minmax(150px,200px) 1fr;gap:4px 16px;align-items:baseline;margin-top:12px;padding-top:12px;border-top:1px dashed color-mix(in srgb,var(--line) 65%,transparent)}
+  .conn .row:first-child{margin-top:0;padding-top:0;border-top:0}
+  .conn .row[hidden]{display:none}
+  .conn .row span{overflow-wrap:anywhere;color:var(--ink)}
+  .conn .row span.cmd{font-size:12.5px;line-height:1.75}
+  .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+  button{appearance:none;border:1px solid transparent;border-radius:3px;padding:11px 18px;font:600 14px/1.2 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer;transition:opacity .15s,background .15s}
+  button.primary{background:var(--btn);color:#fff}
+  button.ghost{background:var(--btn2);color:var(--ink);border-color:var(--line)}
+  button.danger{background:transparent;color:var(--bad);border-color:color-mix(in srgb,var(--bad) 45%,var(--line))}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .msg{min-height:22px;margin-top:14px;font:13px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--muted)}
+  .msg.err{color:var(--bad)}
+  .note{margin:22px 0 0;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:13px;line-height:1.75}
+  @media(max-width:520px){.conn .row{grid-template-columns:1fr;gap:2px}}
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="eyebrow">ON-DEMAND · CLOUDFLARE TUNNEL EDITION</div>
+  <h1>RDP 通路开关</h1>
+  <p class="sub">默认关闭。需要远程控制 Windows 主机时再开启；开启后才会启动 RDP 隧道连接器，用完立即关闭；开启 60 分钟后也会自动关闭。</p>
+
+  <div class="status" role="status" aria-live="polite">
+    <span id="dot" class="dot"></span>
+    <span id="label">读取状态中…</span>
+    <span id="timer" class="timer"></span>
+  </div>
+
+  <div class="conn">
+    <div class="row" id="rowBrowser" hidden><b>浏览器直连 RDP（控制端零安装）</b><span id="browserUrl"></span></div>
+    <div class="row" id="rowMstsc"><b>mstsc 方式（控制端装 cloudflared）</b><span class="cmd" id="mstscCmd"></span></div>
+    <div class="row" id="rowLauncher" hidden><b>Access App Launcher</b><span id="launcherUrl"></span></div>
+    <div class="row"><b>远程桌面用户名</b><span id="winUser"></span></div>
+    <div class="row"><b>密码</b><span>Windows 账户密码</span></div>
+    <div class="row"><b>局域网直连（无需开关）</b><span id="lanAddr"></span></div>
+  </div>
+
+  <div class="actions">
+    <button id="btnOn" class="primary" type="button">开启通路（60 分钟）</button>
+    <button id="btnExtend" class="ghost" type="button">延长 60 分钟</button>
+    <button id="btnOff" class="danger" type="button">关闭通路</button>
+  </div>
+  <div id="msg" class="msg"></div>
+
+  <p class="note">关闭后，RDP 隧道连接器停止，Cloudflare 边缘无法再把流量送到家中 Windows，远程桌面无法建立新连接。开启时：<br>
+  ① mstsc 方式：在本机运行 <code>cloudflared access rdp --hostname &lt;域名&gt; --url rdp://localhost:&lt;端口&gt;</code>，浏览器完成 Cloudflare Access 登录后，用 <code>mstsc</code> 连接 <code>localhost:&lt;端口&gt;</code>；<br>
+  ② 浏览器直连方式需使用支持浏览器渲染的受控端（Win10/11 Pro 等，Windows 7 不在 Cloudflare 官方兼容列表内），并已在控制台开启。</p>
+</main>
+<script>
+(function(){
+  var dot=document.getElementById("dot"), label=document.getElementById("label"), timer=document.getElementById("timer");
+  var btnOn=document.getElementById("btnOn"), btnExtend=document.getElementById("btnExtend"), btnOff=document.getElementById("btnOff");
+  var msg=document.getElementById("msg");
+  var state={enabled:false,expires_at:0,now:0,connector:false}, clockOffset=0, busy=false;
+
+  function setMsg(t, err){ msg.textContent=t||""; msg.className="msg"+(err?" err":""); }
+  function fmt(sec){ sec=Math.max(0,Math.floor(sec)); var m=Math.floor(sec/60), s=sec%60; return (m<10?"0":"")+m+":"+(s<10?"0":"")+s; }
+  function text(id, v){ document.getElementById(id).textContent=v||""; }
+  function paintConn(s){
+    var host=s.host||"rdp.example.com";
+    var port=s.local_port||13389;
+    text("mstscCmd","cloudflared access rdp --hostname "+host+" --url rdp://localhost:"+port+"　→　mstsc 连接 localhost:"+port);
+    text("winUser",s.user||"");
+    text("lanAddr",s.lan||"");
+    var rb=document.getElementById("rowBrowser");
+    if(s.browser_rdp){ rb.hidden=false; text("browserUrl","https://"+host+"（需登录 Cloudflare Access）"); } else { rb.hidden=true; }
+    var rl=document.getElementById("rowLauncher");
+    if(s.access_team){ rl.hidden=false; text("launcherUrl","https://"+s.access_team); } else { rl.hidden=true; }
+  }
+  function render(){
+    var left=state.enabled ? state.expires_at - (Date.now()/1000 + clockOffset) : 0;
+    if(state.enabled && left>0){
+      if(state.connector){
+        dot.className="dot ok"; label.textContent="通路已开启 · RDP 隧道连接器运行中";
+      } else {
+        dot.className="dot bad"; label.textContent="通路已开启 · 隧道连接器未运行";
+      }
+      timer.textContent="剩余 "+fmt(left);
+      btnOn.disabled=true; btnExtend.disabled=false; btnOff.disabled=false;
+    } else if(state.enabled){
+      dot.className="dot bad"; label.textContent="通路已到期，正在关闭…"; timer.textContent="";
+      btnOn.disabled=false; btnExtend.disabled=true; btnOff.disabled=false;
+    } else {
+      dot.className="dot bad"; label.textContent="通路已关闭 · 隧道连接器已停止";
+      timer.textContent="";
+      btnOn.disabled=false; btnExtend.disabled=true; btnOff.disabled=true;
+    }
+  }
+  function apply(s){
+    state=s; clockOffset=(s.now||0)-Date.now()/1000;
+    paintConn(s); render();
+  }
+  function api(path, opts){
+    opts=opts||{};
+    opts.cache="no-store"; opts.credentials="same-origin";
+    return fetch(path,opts).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(d){
+        if(!r.ok) throw new Error(d.error||("HTTP "+r.status));
+        return d;
+      });
+    });
+  }
+  function refresh(){
+    return api("/api/status").then(function(s){ apply(s); }).catch(function(e){
+      dot.className="dot bad"; label.textContent="状态读取失败"; setMsg("读取出错："+e.message,true);
+    });
+  }
+  function act(action){
+    if(busy) return; busy=true; btnOn.disabled=true; btnExtend.disabled=true; btnOff.disabled=true;
+    setMsg("处理中…");
+    api("/api/switch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"rdp-switch"},body:JSON.stringify({action:action})})
+      .then(function(d){ apply(d); setMsg(d.message||"操作成功"); })
+      .catch(function(e){ setMsg("操作失败："+e.message,true); return refresh(); })
+      .finally(function(){ busy=false; render(); });
+  }
+  btnOn.addEventListener("click",function(){ act("on"); });
+  btnExtend.addEventListener("click",function(){ act("extend"); });
+  btnOff.addEventListener("click",function(){ act("off"); });
+  setInterval(render,1000);
+  setInterval(function(){ if(!document.hidden) refresh(); },15000);
+  document.addEventListener("visibilitychange",function(){ if(!document.hidden) refresh(); });
+  refresh();
+})();
+</script>
+</body>
+</html>

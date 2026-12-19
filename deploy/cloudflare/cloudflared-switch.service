@@ -1,0 +1,15 @@
+[Unit]
+Description=Cloudflare Tunnel - RDP gateway switch page (always on)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/cloudflared --no-autoupdate --config /etc/cloudflared/switch.yml tunnel run
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+RestartForceExitStatus=1
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,18 @@
+#!/sbin/openrc-run
+# Alpine / OpenRC: switch control service (loopback API + TTL + connector control).
+name="rdp-switch-cf"
+description="On-demand RDP gateway switch (Cloudflare Tunnel edition)"
+
+export RDP_SWITCH_CONFIG="/etc/rdp-gateway-cf/config.env"
+command="/usr/bin/python3"
+command_args="/usr/local/bin/rdp-switch-cf.py"
+supervisor="supervise-daemon"
+respawn_delay=3
+respawn_max=0
+output_log="/var/log/rdp-switch-cf.log"
+error_log="/var/log/rdp-switch-cf.log"
+
+depend() {
+	need net
+	after cloudflared-switch
+}

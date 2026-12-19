@@ -1,0 +1,17 @@
+#!/sbin/openrc-run
+# Alpine / OpenRC: always-on tunnel that publishes the switch page.
+name="cloudflared-switch"
+description="Cloudflare Tunnel - RDP gateway switch page (always on)"
+
+command="/usr/bin/cloudflared"
+command_args="--no-autoupdate --config /etc/cloudflared/switch.yml tunnel run"
+supervisor="supervise-daemon"
+respawn_delay=5
+respawn_max=0
+output_log="/var/log/cloudflared-switch.log"
+error_log="/var/log/cloudflared-switch.log"
+
+depend() {
+	need net
+	after firewall
+}
