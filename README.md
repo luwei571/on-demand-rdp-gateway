@@ -14,6 +14,7 @@
 
 > 当前仓库的主线，是**已经验证过的** `VPS + 家中 Linux 桥接设备 + Windows 自带 RDP` 架构。
 > “无 NAS”方案（家里路由器做 WireGuard 客户端、Win7 原生 VPN、Win7 轻量 Agent）作为替代设计记录在 [docs/no-nas-options.md](docs/no-nas-options.md)。其中**方案 C：Win7 轻量 Agent 已实现**，源码和安装脚本在 [deploy/windows/agent/](deploy/windows/agent/)，使用说明见 [docs/agent-windows.md](docs/agent-windows.md)。
+> **1.2.0 新增 Cloudflare Tunnel 版（升级方案，无 VPS）**：用 Cloudflare Tunnel + Cloudflare Access + 按需启停的隧道连接器替代 VPS、Basic Auth 与 Nginx；文档见 [docs/cloudflare-tunnel.md](docs/cloudflare-tunnel.md)，实现见 [deploy/cloudflare/](deploy/cloudflare/)。
 > 英文文档见 [README.en.md](README.en.md) 与 [docs/en/](docs/en/)。
 
 ## 解决什么问题
@@ -43,6 +44,7 @@
 - **本地直连保留**：家庭局域网内仍可直接访问 Windows `3389`。
 - **Windows 安全加固脚本**：NLA、TLS、加密级别、防火墙、账户锁定等。
 - **Win7 轻量 Agent（方案 C）**：单文件 `rdp-agent.exe` 服务，取代家里的 Linux 桥；主动出站连接 VPS，内嵌 SSH 反向隧道，自动重连；VPS 端开关无需修改。
+- **Cloudflare Tunnel 版（1.2.0，无 VPS）**：两条 `cloudflared` 隧道（开关页常开、RDP 隧道按需启停），Cloudflare Access 负责登录保护；控制端可用 `cloudflared access rdp` + `mstsc`（兼容 Win7）或浏览器渲染 RDP（受控端 Win10/11 Pro 等）。见 [docs/cloudflare-tunnel.md](docs/cloudflare-tunnel.md)。
 - **极低资源占用**：Linux 桥接侧实测常驻内存约 4 MB，空闲 CPU 接近 0。
 
 ## 架构
@@ -90,6 +92,7 @@
 4. **验收**：按 [docs/verification.md](docs/verification.md) 逐项检查。
 5. 外网用 `mstsc` 连接 `VPS_PUBLIC_IP:33890`，在开关页开启后才可连接。
 6. **不想用家中 Linux 桥**：按 [docs/agent-windows.md](docs/agent-windows.md) 构建并安装单文件 `rdp-agent.exe`，VPS 端开关配置无需修改。
+7. **不想维护 VPS**：使用 Cloudflare Tunnel 版，按 [docs/cloudflare-tunnel.md](docs/cloudflare-tunnel.md) 部署 `deploy/cloudflare/`，不需要公网 IP、端口映射或 VPS。
 
 ## 仓库结构
 
@@ -108,6 +111,7 @@ on-demand-rdp-gateway/
 │  ├─ windows-rdp-hardening.md
 │  ├─ no-nas-options.md
 │  ├─ agent-windows.md
+│  ├─ cloudflare-tunnel.md
 │  ├─ security.md
 │  ├─ verification.md
 │  ├─ case-study.md
@@ -120,6 +124,7 @@ on-demand-rdp-gateway/
 │     ├─ windows-rdp-hardening.md
 │     ├─ no-nas-options.md
 │     ├─ agent-windows.md
+│     ├─ cloudflare-tunnel.md
 │     ├─ security.md
 │     ├─ verification.md
 │     ├─ case-study.md
@@ -140,6 +145,17 @@ on-demand-rdp-gateway/
 │  │  ├─ rdp-tunnel.service
 │  │  ├─ rdp-proxy.start
 │  │  └─ rdp-proxy.stop
+│  ├─ cloudflare/          # Cloudflare Tunnel 版（无 VPS）
+│  │  ├─ rdp-switch-cf.py
+│  │  ├─ config.env.example
+│  │  ├─ install-cloudflare.sh
+│  │  ├─ cloudflared-switch.yml.example
+│  │  ├─ cloudflared-rdp.yml.example
+│  │  ├─ cloudflared-rdp-browser.yml.example
+│  │  ├─ cloudflared-switch.service / .openrc
+│  │  ├─ cloudflared-rdp.service / .openrc
+│  │  ├─ rdp-switch-cf.service / .openrc
+│  │  └─ web/rdp-switch.html
 │  └─ windows/
 │     ├─ harden-rdp.ps1
 │     └─ agent/

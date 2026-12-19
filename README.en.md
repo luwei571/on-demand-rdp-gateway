@@ -14,6 +14,7 @@ It lets remote devices keep using the built-in Windows Remote Desktop client (`m
 
 > The mainline in this repository is the **validated** `VPS + Linux bridge at home + native Windows RDP` architecture.
 > The "no-NAS" designs (router running a WireGuard client, native Win7 VPN, and the Win7 lightweight agent) are documented as alternatives in [docs/en/no-nas-options.md](docs/en/no-nas-options.md). **Option C, the Win7 lightweight agent, is implemented**: see [deploy/windows/agent/](deploy/windows/agent/) for the source and installer, and [docs/en/agent-windows.md](docs/en/agent-windows.md) for the full guide.
+> **1.2.0 adds the Cloudflare Tunnel edition (upgrade, no VPS)**: Cloudflare Tunnel + Cloudflare Access + an on-demand tunnel connector replace the VPS, Basic Auth, and Nginx. Guide: [docs/en/cloudflare-tunnel.md](docs/en/cloudflare-tunnel.md); implementation: [deploy/cloudflare/](deploy/cloudflare/).
 
 ## What problem does it solve?
 
@@ -42,6 +43,7 @@ This project puts the public entry point on a VPS:
 - **LAN direct access preserved**: Windows `3389` remains reachable directly inside the home LAN.
 - **Windows hardening script**: NLA, TLS, encryption level, firewall scoping, account lockout, and more.
 - **Win7 lightweight agent (Option C)**: a single-file `rdp-agent.exe` Windows service replaces the home Linux bridge; it dials out to the VPS, embeds the SSH reverse tunnel, reconnects automatically, and needs no VPS-side switch changes.
+- **Cloudflare Tunnel edition (1.2.0, no VPS)**: two `cloudflared` tunnels (switch page always on, RDP tunnel on demand), with Cloudflare Access as the login gate; the controller can use `cloudflared access rdp` + `mstsc` (Win7-compatible) or browser-rendered RDP (Win10/11 Pro or similar servers). See [docs/en/cloudflare-tunnel.md](docs/en/cloudflare-tunnel.md).
 - **Very low resource usage**: measured bridge footprint is about 4 MB RSS with near-zero idle CPU.
 
 ## Architecture
@@ -89,6 +91,7 @@ Default port map:
 4. **Verification**: walk through [docs/en/verification.md](docs/en/verification.md).
 5. From a remote machine, use `mstsc` to connect to `VPS_PUBLIC_IP:33890` after enabling the switch page.
 6. **No Linux bridge at home?** Build and install the single-file [docs/en/agent-windows.md](docs/en/agent-windows.md) agent; the VPS switch configuration stays unchanged.
+7. **No VPS?** Use the Cloudflare Tunnel edition and deploy `deploy/cloudflare/` as described in [docs/en/cloudflare-tunnel.md](docs/en/cloudflare-tunnel.md); no public IP, port forwarding, or VPS is needed.
 
 ## Repository layout
 
@@ -119,6 +122,17 @@ on-demand-rdp-gateway/
 │  │  ├─ rdp-tunnel.service
 │  │  ├─ rdp-proxy.start
 │  │  └─ rdp-proxy.stop
+│  ├─ cloudflare/          # Cloudflare Tunnel edition (no VPS)
+│  │  ├─ rdp-switch-cf.py
+│  │  ├─ config.env.example
+│  │  ├─ install-cloudflare.sh
+│  │  ├─ cloudflared-switch.yml.example
+│  │  ├─ cloudflared-rdp.yml.example
+│  │  ├─ cloudflared-rdp-browser.yml.example
+│  │  ├─ cloudflared-switch.service / .openrc
+│  │  ├─ cloudflared-rdp.service / .openrc
+│  │  ├─ rdp-switch-cf.service / .openrc
+│  │  └─ web/rdp-switch.html
 │  └─ windows/
 │     ├─ harden-rdp.ps1
 │     └─ agent/
