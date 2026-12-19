@@ -1,0 +1,17 @@
+# On-demand tunnel: started and stopped by rdp-switch-cf.py.
+# This is MODE A (client-side cloudflared + mstsc); compatible with Windows 7.
+#
+# Replace:
+#   <RDP_TUNNEL_UUID>     output of: cloudflared tunnel create rdp-gw-rdp
+#   rdp.example.com       your RDP hostname (must be protected by Cloudflare Access)
+#   192.168.1.20          the controlled Windows LAN address
+#
+# The device running cloudflared must be able to reach the Windows host on 3389
+# inside the LAN (for example the always-on Linux bridge / NAS).
+tunnel: <RDP_TUNNEL_UUID>
+credentials-file: /etc/cloudflared/rdp.json
+
+ingress:
+  - hostname: rdp.example.com
+    service: rdp://192.168.1.20:3389
+  - service: http_status:404

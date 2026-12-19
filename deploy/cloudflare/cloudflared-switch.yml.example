@@ -1,0 +1,13 @@
+# Always-on tunnel that publishes ONLY the local switch page / API.
+# Cloudflare Access must protect switch.example.com.
+#
+# Replace:
+#   <SWITCH_TUNNEL_UUID>  output of: cloudflared tunnel create rdp-gw-switch
+#   switch.example.com    your Access-protected management hostname
+tunnel: <SWITCH_TUNNEL_UUID>
+credentials-file: /etc/cloudflared/switch.json
+
+ingress:
+  - hostname: switch.example.com
+    service: http://127.0.0.1:9393
+  - service: http_status:404

@@ -1,0 +1,20 @@
+# OPTIONAL example for MODE B (Cloudflare browser-rendered RDP).
+#
+# Browser-rendered RDP uses Cloudflare's Access for Infrastructure flow rather
+# than a public hostname ingress: you create a Tunnel CIDR route for the
+# Windows IP and an Access target, then enable browser-based RDP on the Access
+# application. Follow Cloudflare's current guide:
+# https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/use-cases/rdp/rdp-browser/
+#
+# Start from the tunnel/routing config the dashboard wizard gives you and keep
+# this file as a minimal local-connector reference. Only use Mode B when the
+# controlled Windows host is supported by Cloudflare (Win10/11 Pro/Enterprise,
+# Server 2016+); Windows 7 is not on the official compatibility list.
+tunnel: <RDP_TUNNEL_UUID>
+credentials-file: /etc/cloudflared/rdp.json
+
+warp-routing:
+  enabled: true
+
+ingress:
+  - service: http_status:404
