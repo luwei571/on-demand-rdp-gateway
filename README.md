@@ -15,6 +15,7 @@
 > 当前仓库的主线，是**已经验证过的** `VPS + 家中 Linux 桥接设备 + Windows 自带 RDP` 架构。
 > “无 NAS”方案（家里路由器做 WireGuard 客户端、Win7 原生 VPN、Win7 轻量 Agent）作为替代设计记录在 [docs/no-nas-options.md](docs/no-nas-options.md)。其中**方案 C：Win7 轻量 Agent 已实现**，源码和安装脚本在 [deploy/windows/agent/](deploy/windows/agent/)，使用说明见 [docs/agent-windows.md](docs/agent-windows.md)。
 > **1.2.0 新增 Cloudflare Tunnel 版（升级方案，无 VPS）**：用 Cloudflare Tunnel + Cloudflare Access + 按需启停的隧道连接器替代 VPS、Basic Auth 与 Nginx；文档见 [docs/cloudflare-tunnel.md](docs/cloudflare-tunnel.md)，实现见 [deploy/cloudflare/](deploy/cloudflare/)。
+> **1.3.0 新增 Cloudflare 一键连接与按需客户端**：开关页一键开启并拉起 `mstsc`、`win7rdp:` 协议按需启动/退出即停 `cloudflared`、Access 服务令牌、控制端进程状态上报；说明见 [docs/cloudflare-on-demand-client.md](docs/cloudflare-on-demand-client.md)，脚本模板见 [deploy/cloudflare/windows-client/](deploy/cloudflare/windows-client/)。
 > 英文文档见 [README.en.md](README.en.md) 与 [docs/en/](docs/en/)。
 
 ## 解决什么问题
@@ -45,6 +46,7 @@
 - **Windows 安全加固脚本**：NLA、TLS、加密级别、防火墙、账户锁定等。
 - **Win7 轻量 Agent（方案 C）**：单文件 `rdp-agent.exe` 服务，取代家里的 Linux 桥；主动出站连接 VPS，内嵌 SSH 反向隧道，自动重连；VPS 端开关无需修改。
 - **Cloudflare Tunnel 版（1.2.0，无 VPS）**：两条 `cloudflared` 隧道（开关页常开、RDP 隧道按需启停），Cloudflare Access 负责登录保护；控制端可用 `cloudflared access rdp` + `mstsc`（兼容 Win7）或浏览器渲染 RDP（受控端 Win10/11 Pro 等）。见 [docs/cloudflare-tunnel.md](docs/cloudflare-tunnel.md)。
+- **一键连接与按需客户端（1.3.0）**：开关页“开启并打开 Win7 桌面”按钮串联开启通路与 `win7rdp:` 协议；控制端只在 `mstsc` 运行期间启动 `cloudflared access rdp`，关闭窗口即退出并上报状态；页面上显示控制端进程 PID 与运行时长。见 [docs/cloudflare-on-demand-client.md](docs/cloudflare-on-demand-client.md)。
 - **极低资源占用**：Linux 桥接侧实测常驻内存约 4 MB，空闲 CPU 接近 0。
 
 ## 架构
@@ -93,6 +95,7 @@
 5. 外网用 `mstsc` 连接 `VPS_PUBLIC_IP:33890`，在开关页开启后才可连接。
 6. **不想用家中 Linux 桥**：按 [docs/agent-windows.md](docs/agent-windows.md) 构建并安装单文件 `rdp-agent.exe`，VPS 端开关配置无需修改。
 7. **不想维护 VPS**：使用 Cloudflare Tunnel 版，按 [docs/cloudflare-tunnel.md](docs/cloudflare-tunnel.md) 部署 `deploy/cloudflare/`，不需要公网 IP、端口映射或 VPS。
+8. **Cloudflare 版想一键打开桌面**：按 [docs/cloudflare-on-demand-client.md](docs/cloudflare-on-demand-client.md) 配置 `AGENT_TOKEN`、Access 服务令牌和控制端 `deploy/cloudflare/windows-client/` 脚本；控制端不需要开机启动项。
 
 ## 仓库结构
 
@@ -112,6 +115,7 @@ on-demand-rdp-gateway/
 │  ├─ no-nas-options.md
 │  ├─ agent-windows.md
 │  ├─ cloudflare-tunnel.md
+│  ├─ cloudflare-on-demand-client.md
 │  ├─ security.md
 │  ├─ verification.md
 │  ├─ case-study.md
@@ -155,7 +159,12 @@ on-demand-rdp-gateway/
 │  │  ├─ cloudflared-switch.service / .openrc
 │  │  ├─ cloudflared-rdp.service / .openrc
 │  │  ├─ rdp-switch-cf.service / .openrc
-│  │  └─ web/rdp-switch.html
+│  │  ├─ web/rdp-switch.html
+│  │  └─ windows-client/   # 1.3.0 控制端按需脚本模板
+│  │     ├─ agent-config.example.json
+│  │     ├─ cloudflared-rdp.cmd.example
+│  │     ├─ open-win7-rdp.ps1
+│  │     └─ register-protocol.ps1
 │  └─ windows/
 │     ├─ harden-rdp.ps1
 │     └─ agent/
