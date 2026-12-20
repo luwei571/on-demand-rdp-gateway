@@ -258,11 +258,31 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_rdp_file(self):
+        lines = [
+            "full address:s:localhost:%d" % LOCAL_ACCESS_PORT,
+            "username:s:%s" % REMOTE_USER,
+            "prompt for credentials:i:1",
+            "screen mode id:i:2",
+            "use multimon:i:1",
+            "",
+        ]
+        body = "\r\n".join(lines).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-rdp")
+        self.send_header("Content-Disposition", 'attachment; filename="win7.rdp"')
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         try:
             if path in ("/", "/index.html", "/rdp-switch", "/rdp-switch/"):
                 self.send_html()
+            elif path in ("/win7.rdp", "/win7-rdp.rdp"):
+                self.send_rdp_file()
             elif path == "/api/status":
                 with lock:
                     self.send_json(200, status_locked())

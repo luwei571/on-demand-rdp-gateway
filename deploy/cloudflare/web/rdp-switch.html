@@ -29,7 +29,9 @@
   .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
   button{appearance:none;border:1px solid transparent;border-radius:3px;padding:11px 18px;font:600 14px/1.2 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer;transition:opacity .15s,background .15s}
   button.primary{background:var(--btn);color:#fff}
+  button.connect{background:var(--ok);color:#fff}
   button.ghost{background:var(--btn2);color:var(--ink);border-color:var(--line)}
+  .actions a.ghost{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:3px;padding:11px 18px;font:600 14px/1.2 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--btn2);text-decoration:none}
   button.danger{background:transparent;color:var(--bad);border-color:color-mix(in srgb,var(--bad) 45%,var(--line))}
   button:disabled{opacity:.45;cursor:not-allowed}
   .msg{min-height:22px;margin-top:14px;font:13px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--muted)}
@@ -60,19 +62,21 @@
   </div>
 
   <div class="actions">
-    <button id="btnOn" class="primary" type="button">开启通路（60 分钟）</button>
+    <button id="btnConnect" class="connect" type="button">开启并打开 Win7 桌面</button>
+    <button id="btnOn" class="ghost" type="button">仅开启通路</button>
     <button id="btnExtend" class="ghost" type="button">延长 60 分钟</button>
     <button id="btnOff" class="danger" type="button">关闭通路</button>
+    <a id="rdpFile" class="ghost" href="/win7.rdp">下载 Win7.rdp</a>
   </div>
   <div id="msg" class="msg"></div>
 
-  <p class="note">关闭后，RDP 隧道连接器停止，Cloudflare 边缘无法再把流量送到家中 Windows，远程桌面无法建立新连接。开启时：<br>
-  ① mstsc 方式：在本机运行 <code>cloudflared access rdp --hostname &lt;域名&gt; --url rdp://localhost:&lt;端口&gt;</code>，浏览器完成 Cloudflare Access 登录后，用 <code>mstsc</code> 连接 <code>localhost:&lt;端口&gt;</code>；<br>
-  ② 浏览器直连方式需使用支持浏览器渲染的受控端（Win10/11 Pro 等，Windows 7 不在 Cloudflare 官方兼容列表内），并已在控制台开启。</p>
+  <p class="note">“开启并打开 Win7 桌面”会先开启 60 分钟通路，等隧道连接器就绪后调用本机 <code>win7rdp:</code> 协议打开 <code>mstsc</code> 连接 <code>localhost:&lt;端口&gt;</code>。本机已提前配置好协议的 Windows 电脑可直接弹出远程桌面；其他电脑可点击“下载 Win7.rdp”，或手动运行 <code>cloudflared access rdp --hostname &lt;域名&gt; --url rdp://localhost:&lt;端口&gt;</code> 后连接 <code>localhost:&lt;端口&gt;</code>。<br>
+  关闭后，RDP 隧道连接器停止，Cloudflare 边缘无法再把流量送到家中 Windows，远程桌面无法建立新连接。浏览器直连方式需使用支持浏览器渲染的受控端（Win10/11 Pro 等，Windows 7 不在 Cloudflare 官方兼容列表内），并已在控制台开启。</p>
 </main>
 <script>
 (function(){
   var dot=document.getElementById("dot"), label=document.getElementById("label"), timer=document.getElementById("timer");
+  var btnConnect=document.getElementById("btnConnect");
   var btnOn=document.getElementById("btnOn"), btnExtend=document.getElementById("btnExtend"), btnOff=document.getElementById("btnOff");
   var msg=document.getElementById("msg");
   var state={enabled:false,expires_at:0,now:0,connector:false}, clockOffset=0, busy=false;
@@ -100,13 +104,17 @@
         dot.className="dot bad"; label.textContent="通路已开启 · 隧道连接器未运行";
       }
       timer.textContent="剩余 "+fmt(left);
+      btnConnect.disabled=busy || !state.connector;
+      btnConnect.textContent=state.connector ? "打开 Win7 桌面" : "等待连接器就绪…";
       btnOn.disabled=true; btnExtend.disabled=false; btnOff.disabled=false;
     } else if(state.enabled){
       dot.className="dot bad"; label.textContent="通路已到期，正在关闭…"; timer.textContent="";
+      btnConnect.disabled=busy; btnConnect.textContent="开启并打开 Win7 桌面";
       btnOn.disabled=false; btnExtend.disabled=true; btnOff.disabled=false;
     } else {
       dot.className="dot bad"; label.textContent="通路已关闭 · 隧道连接器已停止";
       timer.textContent="";
+      btnConnect.disabled=busy; btnConnect.textContent="开启并打开 Win7 桌面";
       btnOn.disabled=false; btnExtend.disabled=true; btnOff.disabled=true;
     }
   }
@@ -137,6 +145,37 @@
       .catch(function(e){ setMsg("操作失败："+e.message,true); return refresh(); })
       .finally(function(){ busy=false; render(); });
   }
+  function launchRdp(){
+    setMsg("正在打开 Win7 远程桌面…如浏览器询问，请点击“打开/允许”。");
+    window.location.href="win7rdp:connect";
+  }
+  function connectNow(){
+    if(busy) return;
+    if(state.enabled && state.connector){ launchRdp(); return; }
+    busy=true; btnConnect.disabled=true; btnOn.disabled=true; btnExtend.disabled=true; btnOff.disabled=true;
+    setMsg("正在开启通路…");
+    api("/api/switch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"rdp-switch"},body:JSON.stringify({action:"on"})})
+      .then(function(d){
+        apply(d);
+        var tries=0;
+        var timerId=setInterval(function(){
+          api("/api/status").then(function(s){
+            apply(s);
+            if(s.enabled && s.connector){
+              clearInterval(timerId); busy=false; render(); launchRdp();
+            } else if(++tries>=15){
+              clearInterval(timerId); busy=false; render();
+              setMsg("通路已开启，但隧道连接器尚未就绪；请稍后点击“打开 Win7 桌面”。",true);
+            }
+          }).catch(function(e){
+            clearInterval(timerId); busy=false; render();
+            setMsg("状态检查失败："+e.message,true);
+          });
+        },1000);
+      })
+      .catch(function(e){ busy=false; render(); setMsg("开启失败："+e.message,true); });
+  }
+  btnConnect.addEventListener("click",connectNow);
   btnOn.addEventListener("click",function(){ act("on"); });
   btnExtend.addEventListener("click",function(){ act("extend"); });
   btnOff.addEventListener("click",function(){ act("off"); });
