@@ -15,6 +15,7 @@ It lets remote devices keep using the built-in Windows Remote Desktop client (`m
 > The mainline in this repository is the **validated** `VPS + Linux bridge at home + native Windows RDP` architecture.
 > The "no-NAS" designs (router running a WireGuard client, native Win7 VPN, and the Win7 lightweight agent) are documented as alternatives in [docs/en/no-nas-options.md](docs/en/no-nas-options.md). **Option C, the Win7 lightweight agent, is implemented**: see [deploy/windows/agent/](deploy/windows/agent/) for the source and installer, and [docs/en/agent-windows.md](docs/en/agent-windows.md) for the full guide.
 > **1.2.0 adds the Cloudflare Tunnel edition (upgrade, no VPS)**: Cloudflare Tunnel + Cloudflare Access + an on-demand tunnel connector replace the VPS, Basic Auth, and Nginx. Guide: [docs/en/cloudflare-tunnel.md](docs/en/cloudflare-tunnel.md); implementation: [deploy/cloudflare/](deploy/cloudflare/).
+> **1.3.0 adds one-click launch and an on-demand client for the Cloudflare edition**: the switch page enables the path and opens `mstsc` in one click, the `win7rdp:` protocol starts and stops `cloudflared` only while the RDP window is open, Access service tokens support unattended controller calls, and the controller reports its process status. Guide: [docs/en/cloudflare-on-demand-client.md](docs/en/cloudflare-on-demand-client.md); templates: [deploy/cloudflare/windows-client/](deploy/cloudflare/windows-client/).
 
 ## What problem does it solve?
 
@@ -44,6 +45,7 @@ This project puts the public entry point on a VPS:
 - **Windows hardening script**: NLA, TLS, encryption level, firewall scoping, account lockout, and more.
 - **Win7 lightweight agent (Option C)**: a single-file `rdp-agent.exe` Windows service replaces the home Linux bridge; it dials out to the VPS, embeds the SSH reverse tunnel, reconnects automatically, and needs no VPS-side switch changes.
 - **Cloudflare Tunnel edition (1.2.0, no VPS)**: two `cloudflared` tunnels (switch page always on, RDP tunnel on demand), with Cloudflare Access as the login gate; the controller can use `cloudflared access rdp` + `mstsc` (Win7-compatible) or browser-rendered RDP (Win10/11 Pro or similar servers). See [docs/en/cloudflare-tunnel.md](docs/en/cloudflare-tunnel.md).
+- **One-click launch and on-demand client (1.3.0)**: the switch page button enables the path and triggers the `win7rdp:` protocol; the controller starts `cloudflared access rdp` only while `mstsc` is running, exits when the window closes, and reports its status; the page shows the controller process PID and uptime. See [docs/en/cloudflare-on-demand-client.md](docs/en/cloudflare-on-demand-client.md).
 - **Very low resource usage**: measured bridge footprint is about 4 MB RSS with near-zero idle CPU.
 
 ## Architecture
@@ -92,6 +94,7 @@ Default port map:
 5. From a remote machine, use `mstsc` to connect to `VPS_PUBLIC_IP:33890` after enabling the switch page.
 6. **No Linux bridge at home?** Build and install the single-file [docs/en/agent-windows.md](docs/en/agent-windows.md) agent; the VPS switch configuration stays unchanged.
 7. **No VPS?** Use the Cloudflare Tunnel edition and deploy `deploy/cloudflare/` as described in [docs/en/cloudflare-tunnel.md](docs/en/cloudflare-tunnel.md); no public IP, port forwarding, or VPS is needed.
+8. **Want one-click desktop launch on the Cloudflare edition?** Follow [docs/en/cloudflare-on-demand-client.md](docs/en/cloudflare-on-demand-client.md) to set `AGENT_TOKEN`, the Access service token, and the controller files in `deploy/cloudflare/windows-client/`; no startup item is required on the controller.
 
 ## Repository layout
 
@@ -132,7 +135,12 @@ on-demand-rdp-gateway/
 │  │  ├─ cloudflared-switch.service / .openrc
 │  │  ├─ cloudflared-rdp.service / .openrc
 │  │  ├─ rdp-switch-cf.service / .openrc
-│  │  └─ web/rdp-switch.html
+│  │  ├─ web/rdp-switch.html
+│  │  └─ windows-client/   # 1.3.0 on-demand controller templates
+│  │     ├─ agent-config.example.json
+│  │     ├─ cloudflared-rdp.cmd.example
+│  │     ├─ open-win7-rdp.ps1
+│  │     └─ register-protocol.ps1
 │  └─ windows/
 │     ├─ harden-rdp.ps1
 │     └─ agent/
