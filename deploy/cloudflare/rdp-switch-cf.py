@@ -42,6 +42,7 @@ DEFAULTS = {
     "CONNECTOR_START_CMD": "",
     "CONNECTOR_STOP_CMD": "",
     "CONNECTOR_STATUS_CMD": "",
+    "AGENT_TOKEN": "",
 }
 
 
@@ -81,6 +82,9 @@ LAN_ADDR = CFG["LAN_ADDR"].strip()
 LOCAL_ACCESS_PORT = int(CFG["LOCAL_ACCESS_PORT"])
 BROWSER_RDP = CFG["BROWSER_RDP"].strip().lower() in ("1", "true", "yes", "on")
 ACCESS_TEAM_DOMAIN = CFG["ACCESS_TEAM_DOMAIN"].strip()
+AGENT_TOKEN = CFG.get("AGENT_TOKEN", "").strip()
+AGENT_STATE_PATH = os.path.join(STATE_DIR, "agent.json")
+AGENT_STALE_SECONDS = 120
 
 lock = threading.Lock()
 
@@ -179,6 +183,52 @@ def save_state(st):
     os.replace(tmp, STATE_PATH)
 
 
+def read_agent_state():
+    try:
+        with open(AGENT_STATE_PATH, encoding="utf-8") as f:
+            d = json.load(f)
+    except Exception:
+        return {"running": False, "pid": 0, "started_at": 0, "updated_at": 0, "detail": ""}
+    return {
+        "running": bool(d.get("running")),
+        "pid": int(d.get("pid", 0) or 0),
+        "started_at": int(d.get("started_at", 0) or 0),
+        "updated_at": int(d.get("updated_at", 0) or 0),
+        "detail": str(d.get("detail", "") or ""),
+    }
+
+
+def save_agent_state(payload):
+    os.makedirs(STATE_DIR, exist_ok=True)
+    now = int(time.time())
+    data = {
+        "running": bool(payload.get("running")),
+        "pid": int(payload.get("pid", 0) or 0),
+        "started_at": int(payload.get("started_at", 0) or now),
+        "updated_at": now,
+        "detail": str(payload.get("detail", "") or ""),
+    }
+    tmp = AGENT_STATE_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    os.replace(tmp, AGENT_STATE_PATH)
+
+
+def agent_status_for_page():
+    a = read_agent_state()
+    now = int(time.time())
+    fresh = a["updated_at"] > 0 and (now - a["updated_at"]) <= AGENT_STALE_SECONDS
+    running = bool(a["running"] and fresh)
+    return {
+        "running": running,
+        "pid": a["pid"] if running else 0,
+        "started_at": a["started_at"] if running else 0,
+        "updated_at": a["updated_at"],
+        "fresh": fresh,
+        "detail": "" if running else (a["detail"] or ("心跳超时" if a["running"] and not fresh else "")),
+    }
+
+
 def status_locked():
     st = read_state()
     now = int(time.time())
@@ -202,6 +252,7 @@ def status_locked():
         "local_port": LOCAL_ACCESS_PORT,
         "browser_rdp": BROWSER_RDP,
         "access_team": ACCESS_TEAM_DOMAIN,
+        "agent": agent_status_for_page(),
     }
 
 
@@ -298,6 +349,23 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
+        if path == "/api/agent-status":
+            if AGENT_TOKEN and self.headers.get("X-Agent-Token") != AGENT_TOKEN:
+                self.send_json(403, {"ok": False, "error": "bad agent token"})
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length < 0 or length > 2048:
+                    self.send_json(413, {"ok": False, "error": "payload too large"})
+                    return
+                raw = self.rfile.read(length) if length else b"{}"
+                data = json.loads(raw.decode("utf-8") or "{}")
+                with lock:
+                    save_agent_state(data)
+                self.send_json(200, {"ok": True, "agent": agent_status_for_page()})
+            except Exception as e:
+                self.send_json(500, {"ok": False, "error": str(e)})
+            return
         if path != "/api/switch":
             self.send_json(404, {"ok": False, "error": "not found"})
             return

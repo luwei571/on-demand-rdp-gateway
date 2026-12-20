@@ -56,6 +56,7 @@
     <div class="row" id="rowBrowser" hidden><b>浏览器直连 RDP（控制端零安装）</b><span id="browserUrl"></span></div>
     <div class="row" id="rowMstsc"><b>mstsc 方式（控制端装 cloudflared）</b><span class="cmd" id="mstscCmd"></span></div>
     <div class="row" id="rowLauncher" hidden><b>Access App Launcher</b><span id="launcherUrl"></span></div>
+    <div class="row"><b>Win11 cloudflared 进程</b><span id="agentStatus">读取中…</span></div>
     <div class="row"><b>远程桌面用户名</b><span id="winUser"></span></div>
     <div class="row"><b>密码</b><span>Windows 账户密码</span></div>
     <div class="row"><b>局域网直连（无需开关）</b><span id="lanAddr"></span></div>
@@ -70,7 +71,7 @@
   </div>
   <div id="msg" class="msg"></div>
 
-  <p class="note">“开启并打开 Win7 桌面”会先开启 60 分钟通路，等隧道连接器就绪后调用本机 <code>win7rdp:</code> 协议打开 <code>mstsc</code> 连接 <code>localhost:&lt;端口&gt;</code>。本机已提前配置好协议的 Windows 电脑可直接弹出远程桌面；其他电脑可点击“下载 Win7.rdp”，或手动运行 <code>cloudflared access rdp --hostname &lt;域名&gt; --url rdp://localhost:&lt;端口&gt;</code> 后连接 <code>localhost:&lt;端口&gt;</code>。<br>
+  <p class="note">“开启并打开 Win7 桌面”会先开启 60 分钟通路，等隧道连接器就绪后调用本机 <code>win7rdp:</code> 协议；本机脚本会按需启动 <code>cloudflared</code> 并打开 <code>mstsc</code> 连接 <code>localhost:&lt;端口&gt;</code>，关闭远程桌面窗口后会自动结束本机进程。其他电脑可点击“下载 Win7.rdp”，或手动运行 <code>cloudflared access rdp --hostname &lt;域名&gt; --url rdp://localhost:&lt;端口&gt;</code> 后连接 <code>localhost:&lt;端口&gt;</code>。<br>
   关闭后，RDP 隧道连接器停止，Cloudflare 边缘无法再把流量送到家中 Windows，远程桌面无法建立新连接。浏览器直连方式需使用支持浏览器渲染的受控端（Win10/11 Pro 等，Windows 7 不在 Cloudflare 官方兼容列表内），并已在控制台开启。</p>
 </main>
 <script>
@@ -94,6 +95,13 @@
     if(s.browser_rdp){ rb.hidden=false; text("browserUrl","https://"+host+"（需登录 Cloudflare Access）"); } else { rb.hidden=true; }
     var rl=document.getElementById("rowLauncher");
     if(s.access_team){ rl.hidden=false; text("launcherUrl","https://"+s.access_team); } else { rl.hidden=true; }
+    var a=s.agent||{};
+    var at="未运行（点击“开启并打开”时按需启动）";
+    if(a.running){
+      var runFor=a.started_at ? Math.max(0,(s.now||Date.now()/1000)-a.started_at) : 0;
+      at="运行中"+(a.pid?" · PID "+a.pid:"")+(runFor?" · 已运行 "+fmt(runFor):"");
+    } else if(a.detail){ at="未运行 · "+a.detail; }
+    text("agentStatus",at);
   }
   function render(){
     var left=state.enabled ? state.expires_at - (Date.now()/1000 + clockOffset) : 0;
@@ -180,7 +188,7 @@
   btnExtend.addEventListener("click",function(){ act("extend"); });
   btnOff.addEventListener("click",function(){ act("off"); });
   setInterval(render,1000);
-  setInterval(function(){ if(!document.hidden) refresh(); },15000);
+  setInterval(function(){ if(!document.hidden) refresh(); },5000);
   document.addEventListener("visibilitychange",function(){ if(!document.hidden) refresh(); });
   refresh();
 })();
