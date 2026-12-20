@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.3.0] - 2026-12-20
+
+### Added
+
+- One-click launch on the Cloudflare switch page: green **Enable and open Win7 desktop** button enables the 60-minute path, waits for `connector=true`, then opens the `win7rdp:` protocol; the button changes to **Open Win7 desktop** once the path is enabled.
+- `GET /win7.rdp` endpoint that generates a `.rdp` file for `localhost:<LOCAL_ACCESS_PORT>`, plus a **Download Win7.rdp** fallback link on the page.
+- Optional Windows controller on-demand client under `deploy/cloudflare/windows-client/`: `open-win7-rdp.ps1` (starts `cloudflared access rdp` only when needed, launches `mstsc`, sends heartbeats, stops `cloudflared` when `mstsc` exits), `register-protocol.ps1` (registers the per-user `win7rdp:` URL protocol), `cloudflared-rdp.cmd.example`, and `agent-config.example.json`.
+- Cloudflare Access Service Auth support for unattended controller access to both the RDP hostname and the switch-page application.
+- Controller process status reporting: `POST /api/agent-status` with `X-Agent-Token` (configured via `AGENT_TOKEN` in `config.env`) and Cloudflare Access service-token headers; status is stored in `agent.json` and exposed as `agent` in `GET /api/status` with 120-second staleness detection.
+- Switch page **Win11 cloudflared process** row showing not running or running with PID and uptime, refreshed every 5 seconds.
+- Documentation `docs/cloudflare-on-demand-client.md` and `docs/en/cloudflare-on-demand-client.md` covering architecture, service token setup, controller deployment, API reference, verification, troubleshooting, and security.
+
+### Changed
+
+- The controller no longer needs a Startup shortcut or a resident `cloudflared access rdp` process; `cloudflared` runs only while the remote desktop window is open.
+- `deploy/cloudflare/config.env.example` adds the `AGENT_TOKEN` setting.
+
+### Notes
+
+- All new templates use placeholders only; real domains, tokens, `AGENT_TOKEN`, and LAN addresses must stay out of Git.
+
 ## [1.2.0] - 2026-12-20
 
 ### Added

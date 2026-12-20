@@ -1,0 +1,8 @@
+@echo off
+rem Cloudflare Access service token for the RDP application.
+rem Replace the two values below, keep this file readable only by your Windows user.
+set "TUNNEL_SERVICE_TOKEN_ID=REPLACE_WITH_SERVICE_TOKEN_CLIENT_ID.access"
+set "TUNNEL_SERVICE_TOKEN_SECRET=REPLACE_WITH_SERVICE_TOKEN_CLIENT_SECRET"
+
+rem cloudflared.exe is placed next to this file.
+"%~dp0cloudflared.exe" access rdp --hostname rdp.example.com --url rdp://localhost:13389 --logfile "%~dp0cloudflared-access.log" --loglevel info

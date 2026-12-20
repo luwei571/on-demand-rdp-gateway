@@ -1,0 +1,6 @@
+{
+  "cf_client_id": "REPLACE_WITH_SERVICE_TOKEN_CLIENT_ID.access",
+  "cf_client_secret": "REPLACE_WITH_SERVICE_TOKEN_CLIENT_SECRET",
+  "agent_token": "REPLACE_WITH_RANDOM_AGENT_TOKEN",
+  "status_url": "https://switch.example.com/api/agent-status"
+}
